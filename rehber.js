@@ -16,14 +16,14 @@ const icons={
 };
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
 document.querySelectorAll('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
-const urls={
+const degreeUrls={
  '2026/3':'https://dokuman.osym.gov.tr/web/2026/12/tablo-3-9q439x-29124654.pdf',
  '2025/5':'https://dokuman.osym.gov.tr/pdfdokuman/2025/KPSS/TERCIH5/minmax_lisanssb5d14052025.pdf',
  '2025/4':'https://dokuman.osym.gov.tr/pdfdokuman/2025/KPSS/TERCIH4/minmaxlisans_sb4d14052025.pdf',
  '2024/5':'https://dokuman.osym.gov.tr/pdfdokuman/2024/KPSS/TERCIH5/minmax_lisansdt04032024.pdf',
  '2023/5':'https://dokuman.osym.gov.tr/pdfdokuman/2023/KPSS/TERCIH5/minmaxlisans11042023.pdf'
 };
-const guides={
+const degreeGuides={
  '2025/5':'https://dokuman.osym.gov.tr/pdfdokuman/2025/KPSS/TERCIH5/tablo3_sbpd29092025.pdf',
  '2025/4':'https://dokuman.osym.gov.tr/pdfdokuman/2025/KPSS/TERCIH4/tablo3_sb4d02052025.pdf',
  '2024/5':'https://dokuman.osym.gov.tr/pdfdokuman/2024/KPSS/TERCIH5/tablo3_ssd21022024.pdf',
@@ -36,15 +36,128 @@ const sum=arr=>arr.reduce((t,r)=>t+r.n,0);
 const cities=arr=>Array.from(new Set(arr.map(r=>r.city))).sort((a,b)=>a.localeCompare(b,'tr'));
 const link=(href,label)=>'<a rel="noopener noreferrer" target="_blank" href="'+href+'">'+label+'</a>';
 const pdf=(p,n)=>link(urls[p]+'#page='+n,'ÖSYM · s. '+n);
-const {jobs,quals}=window.VERI;
-const engineering=Object.keys(quals).filter(q=>quals[q][0]==='muhendis');
-const kindNames={dh:'Devlet hastanesi',eah:'Eğitim ve araştırma',sh:'Şehir hastanesi',tsm:'Toplum sağlığı merkezi',ahb:'Aile hekimliği birimi',district:'İlçe sağlık müdürlüğü',province:'İl sağlık müdürlüğü',central:'Genel müdürlük',tooth:'Ağız ve diş sağlığı',lab:'Laboratuvar',ambulance:'Ambulans servisi',other:'Diğer kurumlar'};
-const qualifier=q=>[q,quals[q][1]].filter(Boolean).join(' · ');
-const roleName=q=>jobs[quals[q][0]]+(quals[q][2]?' · '+quals[q][2]:'');
+const levels={
+ lisans:{label:'Lisans',score:'P3',table:3,key:'hemsire-rehberi-2026-3-v1',data:'VERI'},
+ onlisans:{label:'Ön lisans',score:'P93',table:2,key:'tercih-defteri-2026-3-onlisans',data:'ONLISANS'},
+ ortaogretim:{label:'Ortaöğretim',score:'P94',table:1,key:'tercih-defteri-2026-3-ortaogretim',data:'ORTAOGRETIM'}
+};
+const optionList=entries=>entries.map(([value,label])=>new Option(label,value));
+const alpha=(a,b)=>a[1].localeCompare(b[1],'tr');
+const periods=Object.keys(degreeGuides);
+const pending=new Map();
+let level,education,urls,guides,jobs,quals,engineering,allPast,allRows,places,storeKey;
+let rows,past,totals,largest,titles,role,branch,caption;
+let list=[],local=true;
+let view='all',page=1,points=null,timer,lastFocus,revision=0;
+const state={all:{},past:{},city:{},list:{}};
+function readList(){
+ local=true;list=[];
+ try{
+  const raw=JSON.parse(localStorage.getItem(storeKey)||'[]');
+  if(Array.isArray(raw))list=[...new Set(raw.filter(c=>places.has(c)))].slice(0,30);
+ }catch{local=false}
+}
+function activateLevel(id){
+ level=id;
+ education=levels[id];storeKey=education.key;
+ const data=window[education.data];
+ jobs=data.jobs;quals=data.quals;
+ engineering=Object.keys(quals).filter(q=>quals[q][0]==='muhendis');
+ urls=degreeUrls;guides=degreeGuides;
+ if(data.sources){
+  urls={'2026/3':data.table};guides={};
+  for(const per of periods){urls[per]=data.sources[per].scores;guides[per]=data.sources[per].guide}
+ }
+ buildRows(data);
+ const first=id==='lisans'?[['hemsire',jobs.hemsire]]:[];
+ const rest=Object.entries(jobs).filter(([job])=>id!=='lisans'||job!=='hemsire').sort(alpha);
+ $('job').replaceChildren(...optionList([...first,['tum','Tüm unvanlar'],...rest]));
+ $('branch').replaceChildren(new Option('Tüm branşlar',''),...optionList(engineering.map(q=>[q,q+' · '+quals[q][2]])));
+ $('score').value='';points=null;
+ $('score').placeholder=education.score+' puanım';
+ $('score').setAttribute('aria-label','KPSS'+education.score+' puanım, isteğe bağlı');
+ for(const button of document.querySelectorAll('[data-level]'))button.setAttribute('aria-pressed',String(id===button.dataset.level));
+ readList();
+}
+function readRoute(){
+ const parts=location.hash.slice(1).split('/');
+ const id=Object.hasOwn(levels,parts[0])?parts.shift():'lisans';
+ return {id,job:parts[0],code:parts[1]};
+}
+function updateRoute(){
+ const parts=level==='lisans'?[]:[level];
+ if(role!==(level==='lisans'?'hemsire':'tum'))parts.push(role);
+ if(branch)parts.push(branch);
+ const fragment=parts.length?'#'+parts.join('/'):'';
+ try{history.replaceState(null,'',location.pathname+location.search+fragment)}catch{}
+}
+// Only fetch the catalogue for the selected level, including on direct links.
+function loadData(id){
+ if(!pending.has(id)){
+  pending.set(id,new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src=id==='lisans'?'veri.js?v=4':id+'.js?v=5';
+   script.onload=()=>window[levels[id].data]?resolve():reject();
+   script.onerror=reject;
+   document.head.append(script);
+  }).finally(()=>pending.delete(id)));
+ }
+ return pending.get(id);
+}
+function loading(message='',failed=false){
+ $('loadStatus').hidden=!message;
+ $('loadStatus').textContent=message;
+ $('loadStatus').classList.toggle('error',failed);
+ $('hero').setAttribute('aria-busy',String(!!message&&!failed));
+}
+async function openLevel({id,job,code}){
+ const ticket=++revision;
+ if(!Object.hasOwn(levels,id))return;
+ if(!level){
+  $('tag').textContent='KPSS 2026/3';
+  $('title').textContent=levels[id].label+' tercih rehberi';
+  for(const button of document.querySelectorAll('[data-level]'))button.setAttribute('aria-pressed',String(id===button.dataset.level));
+ }
+ if(!window[levels[id].data]){
+  loading(levels[id].label+' verileri yükleniyor…');
+  try{await loadData(id)}
+  catch{
+   if(ticket!==revision)return;
+   loading('Veriler yüklenemedi. Bağlantınızı kontrol edip düzeyi yeniden seçin.',true);
+   if(level)updateRoute();return;
+  }
+ }
+ if(ticket!==revision)return;
+ loading();
+ if($('dialog').open)$('dialog').close();
+ if(level!==id){
+  clearTimeout(timer);$('toast').hidden=true;
+  activateLevel(id);
+ }
+ setScope(job,code);
+ updateRoute();
+ resetScope(view);
+ document.body.classList.remove('initial');
+}
+function resetScope(next){
+ for(const k in state)state[k]={};
+ const previous=view;
+ go(next,'',true,false);
+ state[previous]={};
+}
+function switchScope(){
+ revision++;loading();
+ setScope($('job').value,$('branch').value);
+ updateRoute();resetScope(view==='list'?'all':view);
+}
+const kindNames={station:'Acil sağlık istasyonu',dh:'Devlet hastanesi',eah:'Eğitim ve araştırma',sh:'Şehir hastanesi',tsm:'Toplum sağlığı merkezi',ahb:'Aile hekimliği birimi',district:'İlçe sağlık müdürlüğü',province:'İl sağlık müdürlüğü',central:'Genel müdürlük',tooth:'Ağız ve diş sağlığı',lab:'Laboratuvar',ambulance:'Ambulans servisi',other:'Diğer kurumlar'};
+const qualifier=q=>[q,...quals[q][1].split(' ')].filter(Boolean).join(' · ');
+const roleName=q=>quals[q][3]||jobs[quals[q][0]]+(quals[q][2]?' · '+quals[q][2]:'');
 const roleInfo=q=>({q,job:quals[q][0],role:roleName(q),codes:qualifier(q)});
 const requirements='https://dokuman.osym.gov.tr/web/2026/12/nitelikler-aha8fi-29124722.pdf';
 const rules='https://dokuman.osym.gov.tr/web/2026/12/genel-bilgiler-6aqtc2-29124432.pdf';
-const allPast=window.VERI.past.map(([period,code,sb,city,name,min,max,n,placed,page,match,q,area,guidePage],id)=>{
+function buildRows(data){
+ allPast=data.past.map(([period,code,sb,city,name,min,max,n,placed,page,match,q,area,guidePage],id)=>{
  const publishable=placed>1&&typeof min==='string'&&typeof max==='string';
  return {period,code,sb,city,name,min:publishable?min:null,max:publishable?max:null,n,placed,page,match,id,area,guidePage,...roleInfo(q),
   points:publishable?num(min):null,search:clean([name,city,code,sb,roleName(q),qualifier(q),area].join(' '))};
@@ -56,22 +169,17 @@ for(const x of allPast){
  if(!byCode.has(x.match))byCode.set(x.match,[]);
  byCode.get(x.match).push(x);
 }
-const allRows=window.VERI.current.map(([code,sb,city,name,n,cat,page,later,q])=>{
+allRows=data.current.map(([code,sb,city,name,n,cat,page,later,q])=>{
  const history=(byCode.get(code)||[]).filter(x=>x.q===q&&x.sb===sb&&x.city===city).sort((a,b)=>b.period.localeCompare(a.period));
  const scores=history.filter(x=>x.points!=null);
  const area=city==='Merkez'?'Merkez':'Taşra';
  return {code,sb,city,name,n,cat,page,later,area,...roleInfo(q),history,scores,points:scores[0]?.points,
-  search:clean([city,name,code,sb,later,cat,kindNames[cat],roleName(q),qualifier(q),cat==='eah'?'eğitim ve araştırma hastanesi':''].join(' '))};
+  search:clean([city,name,code,sb,later,cat,kindNames[cat],roleName(q),qualifier(q),cat==='eah'?'eğitim ve araştırma hastanesi':cat==='station'?(q==='3005'?'paramedik ambulans':'att ambulans'):''].join(' '))};
 });
-const places=new Map(allRows.map(r=>[r.code,r]));
-const periods=Object.keys(guides);
-const optionList=entries=>entries.map(([value,label])=>new Option(label,value));
-const alpha=(a,b)=>a[1].localeCompare(b[1],'tr');
-$('job').replaceChildren(...optionList([['hemsire',jobs.hemsire],['tum','Tüm unvanlar'],...Object.entries(jobs).filter(([id])=>id!=='hemsire').sort(alpha)]));
-$('branch').replaceChildren(new Option('Tüm branşlar',''),...optionList(engineering.map(q=>[q,q+' · '+quals[q][2]])));
-let rows,past,totals,largest,titles,role,branch,caption;
+places=new Map(allRows.map(r=>[r.code,r]));
+}
 function setScope(job,code){
- role=job==='tum'||Object.hasOwn(jobs,job)?job:'hemsire';
+ role=job==='tum'||Object.hasOwn(jobs,job)?job:(level==='lisans'?'hemsire':'tum');
  branch=role==='muhendis'&&engineering.includes(code)?code:'';
  $('job').value=role;$('branch').value=branch;
  $('branchField').hidden=role!=='muhendis';
@@ -89,43 +197,21 @@ function setScope(job,code){
  const q=role==='tum'?'':role==='muhendis'?branch:rows[0].q;
  const shortName=role==='is-ve-ugrasi-terapisti'?'Ergoterapist':jobs[role];
  caption=role==='tum'?'Tüm unvanlar':shortName+(branch?' · '+quals[branch][2]:'');
- const tag='KPSS 2026/3 · LİSANS'+(q?' · '+qualifier(q):role==='tum'?' · '+Object.keys(jobs).length+' UNVAN':' · '+engineering.length+' BRANŞ');
+ const degree=education.label.toLocaleUpperCase('tr');
+ const tag='KPSS 2026/3 · '+degree+(q?' · '+qualifier(q):role==='tum'?' · '+Object.keys(jobs).length+(level==='lisans'?' UNVAN':' BRANŞ'):' · '+engineering.length+' BRANŞ');
  const centre=sums.has('Merkez'),towns=sums.size-Number(centre);
  const locationText=centre?(towns?towns+' il ve merkez teşkilatında':'Merkez teşkilatında'):towns+' ilde';
- const title=(role==='tum'?'Lisans':shortName)+' tercih rehberi';
+ const title=(role==='tum'?education.label:shortName)+' tercih rehberi';
  const pastText=past.length?fmt(past.length)+' geçmiş kayıt · '+fmt(past.filter(r=>r.points!=null).length)+' karşılaştırılabilir puan':'Bu seçim için dört dönemde aynı nitelik koduyla kayıt bulunamadı.';
  titles={
   all:[tag,title,locationText+' '+fmt(rows.length)+' tercih kodu ve '+fmt(sum(rows))+' kontenjan'],
-  past:['LİSANS · '+caption.toLocaleUpperCase('tr'),'Geçmiş taban puanları',pastText],
+  past:[degree+' · '+education.score,'Geçmiş taban puanları',pastText],
   city:[tag,centre&&!towns?'Merkez kontenjanları':'İllere göre kontenjanlar',centre?(towns?'Kurumlar için bir il veya merkez teşkilatını seçin.':'Kurumu görmek için Merkez satırını seçin.'):'Kurumları görmek için bir il seçin.'],
-  list:['KPSS 2026/3 · LİSANS','Tercih listem','Sıralamanız bu tarayıcıda saklanır.']
+  list:['KPSS 2026/3 · '+degree,'Tercih listem','Sıralamanız bu tarayıcıda saklanır.']
  };
- document.title=caption+' · KPSS 2026/3 Lisans | Tercih Defteri';
+ document.title=caption+' · KPSS 2026/3 '+education.label+' | Tercih Defteri';
 }
-function scopeFromUrl(){
- const [job,code]=location.hash.slice(1).split('/');
- setScope(job,code);
-}
-function switchScope(fromUrl=false){
- if(fromUrl)scopeFromUrl();
- else{
-  setScope($('job').value,$('branch').value);
-  // A copied link carries only the public job and branch, never scores or lists.
-  const fragment=role==='hemsire'?'':'#'+role+(branch?'/'+branch:'');
-  try{history.replaceState(null,'',location.pathname+location.search+fragment)}catch{}
- }
- for(const k in state)state[k]={};
- const previous=view;
- go(view==='list'?'all':view,'',true,false);
- state[previous]={};
-}
-scopeFromUrl();
 
-const storeKey='hemsire-rehberi-2026-3-v1';
-let list=[],local=true;
-try{const raw=JSON.parse(localStorage.getItem(storeKey)||'[]');if(Array.isArray(raw))list=[...new Set(raw.filter(c=>places.has(c)))].slice(0,30)}catch{local=false}
-let view='all',page=1,points=null,timer,lastFocus;
-const state={all:{},past:{},city:{},list:{}};
 const pressed=id=>$(id).getAttribute('aria-pressed')==='true';
 const press=(id,value)=>$(id).setAttribute('aria-pressed',String(value));
 const chosen=()=>list.map(c=>places.get(c));
@@ -153,7 +239,7 @@ function go(v,city='',clear=false,scroll=true){
  $('periodField').hidden=!archive;$('scoreField').hidden=town;
  $('city').parentElement.hidden=town;
  document.querySelector('.row').classList.toggle('only',town);
- $('scope').hidden=saved;
+ $('jobField').hidden=saved;$('branchField').hidden=saved||role!=='muhendis';
  $('special').hidden=!all||!rows.some(r=>r.later);
  $('family').hidden=!all||!rows.some(r=>r.cat==='ahb');
  $('scored').hidden=!all||!rows.some(r=>r.scores.length);
@@ -223,7 +309,7 @@ function item(r,i){
  return '<article class="item '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span class="rank">'+(i+1)+'</span>':'')+
  '<div class="txt">'+((role==='tum'||saved||r.job==='muhendis')?'<div class="position">'+r.role+' · '+r.codes+'</div>':'')+'<button class="place" data-detail="'+id+'">'+r.name+'</button>'+
  '<div class="meta"><span class="location">'+icon('pin')+r.city+'</span>'+(archive?'<span>KPSS '+r.period+'</span>':'')+'<span>ÖSYM '+r.code+'</span></div>'+
- (r.later?'<div class="note">'+icon('info')+'Açılış sonrası görev yeri · '+r.later+'</div>':r.cat==='ahb'?'<div class="note">'+icon('info')+'Aile hekimliği biriminde görevlendirme</div>':'')+'</div>'+
+ (r.later?'<div class="note">'+icon('info')+'Açılış sonrası görev yeri · '+r.later+'</div>':r.cat==='station'?'<div class="note">'+icon('info')+'Ambulans sürücülüğü görevi</div>':r.cat==='ahb'?'<div class="note">'+icon('info')+'Aile hekimliği biriminde görevlendirme</div>':'')+'</div>'+
  metric('Kontenjan','<b>'+fmt(r.n)+'</b>')+
  scoreCells+'</article>';
 }
@@ -234,7 +320,7 @@ function render(){
  const start=(page-1)*limit;
  $('count').textContent=list.length;
  $('listActions').hidden=view!=='list'||!list.length;
- if(view==='list')$('subtitle').textContent=!local?'Tarayıcı kaydetmeye izin vermiyor. Sayfayı kapatmadan listeyi kopyalayın.':new Set(arr.map(r=>r.q)).size>1?'Listede farklı nitelik kodları var. Her tercih için mezuniyet koşullarını kontrol edin.':'Tüm unvanlar için ortak listeniz bu tarayıcıda saklanır. Resmî başvuru için ÖSYM AİS’i kullanın.';
+ if(view==='list')$('subtitle').textContent=!local?'Tarayıcı kaydetmeye izin vermiyor. Sayfayı kapatmadan listeyi kopyalayın.':new Set(arr.map(r=>r.q)).size>1?'Listede farklı nitelik kodları var. Her tercih için mezuniyet koşullarını kontrol edin.':'Bu düzeydeki listeniz tarayıcıda saklanır. Resmî başvuru için ÖSYM AİS’i kullanın.';
  let label=fmt(n)+(view==='past'?' kayıt':' tercih kodu');
  if(view==='city')label=arr.some(r=>r.city==='Merkez')?(n===1?'Merkez teşkilatı':(n-1)+' il ve merkez'):n+' il';
  $('total').innerHTML=view==='list'?n+' / 30 tercih':label+'<span>'+fmt(sum(arr))+' kontenjan</span>';
@@ -261,19 +347,20 @@ function dialog(title,content){
 function detail(id){
  const isPast=id.startsWith('p'),r=isPast?allPast[Number(id.slice(1))]:places.get(id);
  if(!r)return;
- const info='<div class="eyebrow">'+r.city+' · '+(isPast?r.period:'2026/3')+'</div><h2>'+r.name+'</h2><p><strong>'+r.role+'</strong> · Lisans · '+r.area+'</p><p>ÖSYM '+r.code+' · SB '+r.sb+' · '+r.n+' kontenjan</p>';
+ const info='<div class="eyebrow">'+r.city+' · '+(isPast?r.period:'2026/3')+'</div><h2>'+r.name+'</h2><p><strong>'+r.role+'</strong> · '+education.label+' · '+r.area+'</p><p>ÖSYM '+r.code+' · SB '+r.sb+' · '+r.n+' kontenjan</p>';
  const correction='<button class="link reportLink" data-op="report" data-entry="'+id+'">Bu kayıtta hata bildir</button>';
  if(isPast){
   dialog('Geçmiş yerleştirme',info+'<p>Nitelik kodu · '+r.codes+' · '+link(guides[r.period]+'#page='+r.guidePage,'Geçmiş kılavuz')+'</p>'+periodRow(r)+(r.match?'<div class="lineActions"><button class="primary" data-detail="'+r.match+'">2026/3 kurumunu incele</button></div>':'<p>Bu kaydın 2026/3 listesinde doğrulanmış eşleşmesi bulunmuyor.</p>')+correction);return;
  }
  const scores=r.history.map(periodRow).join('');
  const on=list.includes(id);
- const special=r.q.startsWith('73')||quals[r.q][1];
+ const special=level==='lisans'&&(r.q.startsWith('73')||quals[r.q][1]);
  const note=r.later?'<strong>Açılış sonrası görev yeri · '+r.later+'</strong><br>İlk atama yukarıdaki kuruma yapılır. Açılış tamamlandığında il sağlık müdürlüğü yeni kuruma atamayı planlar. Geçmiş puanlar ilk kuruma aittir.':
+  r.cat==='station'?'<strong>Ambulans sürücülüğü</strong><br>Bu pozisyonda ambulans sürücüsü olarak da görev yapılır. '+link(rules+'#page=10','Görev koşullarını inceleyin.') :
   r.cat==='ahb'?'<strong>Aile hekimliği görevlendirmesi</strong><br>İlk atama ilçe sağlık müdürlüğüne veya toplum sağlığı merkezine yapılır. Göreve listelenen aile hekimliği biriminde başlanır.':'';
  dialog('Kurum ayrıntıları',info+
  '<p>'+link(requirements,'Nitelik kodu · '+r.codes)+' · '+pdf('2026/3',r.page)+'</p>'+
- (r.job==='muhendis'?'<p>Branş adları kısaltılmıştır. Mezuniyet programınızı nitelik belgesinden doğrulayın.</p>':'')+
+ (r.job==='muhendis'||r.job.startsWith('teknik')?'<p>Branş adları kısaltılmıştır. Mezuniyet programınızı nitelik belgesinden doğrulayın.</p>':'')+
  (special?'<p class="notice">Bu unvan için '+link(rules+'#page=9','özel başvuru şartlarını')+' ve kabul edilen eğitim programlarını kontrol edin.</p>':'')+
  (note?'<p class="notice">'+note+' '+pdf('2026/3',r.page)+'</p>':'')+
  '<h3>Geçmiş yerleştirme puanları</h3>'+(scores||'<p>Bu kurum için incelenen dört dönemde doğrulanmış bir puan eşleşmesi yok.</p>')+
@@ -287,9 +374,9 @@ function periodRow(x){
 }
 function sources(){
  const matches=rows.filter(r=>r.history.length).length,shown=rows.filter(r=>r.scores.length).length;
- dialog('Kaynaklar ve yöntem','<h2>ÖSYM lisans tabloları</h2><p><strong>Veri tarihi · '+$('dataDate').textContent+'</strong></p><p>Sağlık Bakanlığının KPSS 2026/3 Tablo 3 belgesindeki 18 lisans unvanını derledik. Merkez teşkilatı ayrı gösterilir. Ön lisans ve ortaöğretim pozisyonları dahil değildir. Aşağıdaki resmî belgeler sonradan güncellenmiş olabilir. Tercihinizi göndermeden önce kodları, koşulları ve görev yerini kontrol edin.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo 3 · Sözleşmeli personel pozisyonları')+'</li><li>'+link(rules,'Genel bilgiler ve tercih kuralları')+'</li><li>'+link(requirements,'Aranan nitelikler ve mezuniyet koşulları')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
+ dialog('Kaynaklar ve yöntem','<h2>ÖSYM · '+education.label+' tabloları</h2><p><strong>Veri tarihi · '+$('dataDate').textContent+'</strong></p><p>Bu görünümde Sağlık Bakanlığı KPSS 2026/3 Tablo '+education.table+' kapsamındaki '+fmt(allRows.length)+' tercih kodu ve '+fmt(sum(allRows))+' kontenjan bulunuyor. Karşılaştırmalarda KPSS'+education.score+' kullanılır. Düzeyler için ayrı listeler tutulur. Aşağıdaki resmî belgeler sonradan güncellenmiş olabilir. Tercihinizi göndermeden önce kodları, koşulları ve görev yerini kontrol edin.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo '+education.table+' · Sözleşmeli personel pozisyonları')+'</li><li>'+link(rules,'Genel bilgiler ve tercih kuralları')+'</li><li>'+link(requirements,'Aranan nitelikler ve mezuniyet koşulları')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
  periods.map(p=>'<li><b>'+p+'</b> · '+link(urls[p],'Taban ve tavan puanları')+' · '+link(guides[p],'Kurum kodları')+'</li>').join('')+'</ul>'+
- '<h3>Kurumlar nasıl eşleştirildi?</h3><p>Geçmiş puanlarda güncel lisans unvanlarına ve nitelik kodlarına karşılık gelen kayıtlar yer alır. Eşleştirme için ayrıca il, teşkilat, Sağlık Bakanlığı kodu ve kurum adı kontrol edildi. Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Başka görev yerine ayrılmış geçmiş tercihler ve aile hekimliği birimleri güncel hastane puanlarına katılmadı. Aile hekimliği görevlendirmelerini ayrı gösterdik. Diğer kurum türlerini ilk atamanın yapıldığı kurumun adına göre belirledik.</p>'+
+ '<h3>Kurumlar nasıl eşleştirildi?</h3><p>Geçmiş puanlarda seçili öğrenim düzeyindeki güncel unvanlara ve nitelik kodlarına karşılık gelen kayıtlar yer alır. Eşleştirme için ayrıca il, teşkilat, Sağlık Bakanlığı kodu ve kurum adı kontrol edildi. '+(level==='lisans'?'Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Aile hekimliği görevlendirmeleri ayrı gösterilir.':'Teknik alanlar için kısa branş adları kullandık. Tam mezuniyet koşullarını nitelik belgesinden kontrol edin.')+' Başka görev yerlerine ayrılan geçmiş tercihler güncel hastane puanlarına katılmadı. Diğer kurum türlerini ilk atamanın yapıldığı kurumun adına göre belirledik.</p>'+
  '<h3>Hangi puan gösteriliyor?</h3><p>Taban puan, ilgili tercihe yerleşenler arasındaki en düşük puandır. Güncel kurumlarda ve CSV dosyasında, en az iki kişinin yerleştiği en yeni eşleşmeyi ve dönemini gösteriyoruz. Tek kişinin yerleştiği dönemlerin puanları karşılaştırmaya girmez.</p>'+
  '<h3>'+caption+'</h3><p>'+fmt(rows.length)+' güncel kodun '+shown+' tanesinde karşılaştırılabilir puan var. '+(matches-shown)+' kodda yalnızca tek kişilik sonuçlar var. '+(rows.length-matches)+' kodda geçmiş eşleşme bulunamadı. Eksik puanlar için tahmin yapılmadı.</p>'+
  '<div class="lineActions"><button class="outline" data-op="privacy">Gizlilik</button><button class="outline" data-op="report">Hata bildir</button></div>');
@@ -298,7 +385,7 @@ function privacy(){
  dialog('Gizlilik ve kayıtlı veriler',
  '<h2>Bilgileriniz nerede kalır?</h2>'+
  '<p><strong>Puan ve arama.</strong> Rehber puanınızı ve aramalarınızı yalnızca açık sayfada işler. Bunları sunucuya göndermez veya kalıcı olarak kaydetmez. Rehberde üyelik, reklam ya da ziyaretçi analiz aracı yoktur.</p>'+
- '<p><strong>Tercih listesi.</strong> Sıraladığınız ÖSYM tercih kodlarını bu cihazın tarayıcısında saklarız. Aynı tarayıcı profilini kullananlar listenizi görebilir. Listeyi veya site verilerini silene kadar kodlar tarayıcıda kalabilir.</p>'+
+ '<p><strong>Tercih listesi.</strong> ÖSYM tercih kodlarını bu tarayıcıda her öğrenim düzeyi için ayrı saklarız. Aynı tarayıcı profilini kullananlar listenizi görebilir. Listeyi veya site verilerini silene kadar kodlar tarayıcıda kalabilir.</p>'+
  '<p class="secondaryNote">Paylaşılan bir cihaz kullanıyorsanız çıkmadan önce kayıtları temizleyin. İndirdiğiniz CSV dosyaları ve panoya kopyaladığınız bilgiler ayrıca kalabilir.</p>'+
  '<button class="outline danger" data-op="confirmClear">Bu tarayıcıdaki verilerimi temizle</button>'+
  '<h3>Barındırma ve dış bağlantılar</h3>'+
@@ -307,7 +394,7 @@ function privacy(){
  '<h3>Geçmiş puanlar</h3><p>Bir kişinin yerleştiği kayıtlarda o kişinin puanı ortaya çıkabileceği için bu sürümün veri dosyasına taban ve tavan puanlarını dahil etmedik.</p>');
 }
 function clearLocal(){
- try{localStorage.removeItem(storeKey)}catch{
+ try{for(const entry of Object.values(levels))localStorage.removeItem(entry.key)}catch{
   dialog('Temizleme tamamlanamadı','<p>Tarayıcınız kayıtlı verilere erişim izni vermedi. Tarayıcı ayarlarından bu sitenin verilerini temizleyin.</p>');return;
  }
  list=[];local=true;
@@ -315,7 +402,7 @@ function clearLocal(){
  $('dialog').close();$('details').replaceChildren();
  go('all','',true);
  for(const k of Object.keys(state))state[k]={};
- toast('Bu tarayıcıdaki tercih listeniz, puanınız ve aramalarınız temizlendi.');
+ toast('Tüm düzeylerdeki listeleriniz, puanınız ve aramalarınız temizlendi.');
 }
 function report(id){
  const r=id?.startsWith('p')?allPast[Number(id.slice(1))]:places.get(id);
@@ -344,12 +431,12 @@ function exportList(csv){
  const a=chosen();
  if(!a.length)return;
  if(csv){
-  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Karşılaştırma dönemi','Taban puan','PDF sayfası','Veri tarihi','Puan durumu','Unvan','Nitelik kodları','Teşkilat','Görevlendirme'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page,$('dataDate').dateTime,r.scores.length?'En az iki yerleşen':r.history.length?'Tek yerleşen':'Eşleşme yok',r.role,r.codes,r.area,r.cat==='ahb'?'Aile hekimliği birimi':''])];
+  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Karşılaştırma dönemi','Taban puan','PDF sayfası','Veri tarihi','Puan durumu','Unvan','Nitelik kodları','Teşkilat','Görevlendirme','Öğrenim düzeyi','Puan türü'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page,$('dataDate').dateTime,r.scores.length?'En az iki yerleşen':r.history.length?'Tek yerleşen':'Eşleşme yok',r.role,r.codes,r.area,r.cat==='ahb'?'Aile hekimliği birimi':r.cat==='station'?'Ambulans sürücülüğü':'',education.label,'KPSS'+education.score])];
   const s=fields.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(';')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\uFEFF',s],{type:'text/csv;charset=utf-8'})),anchor=document.createElement('a');
-  anchor.href=url;anchor.download='lisans-tercihlerim-2026-3.csv';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  anchor.href=url;anchor.download=level+'-tercihlerim-2026-3.csv';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
  }else{
-  const text='KPSS 2026/3 · Lisans tercih taslağı\n'+a.map((r,i)=>(i+1)+'. '+r.code+' · '+r.role+' ('+r.codes+') · '+r.city+' · '+r.name+(r.later?' (Açılış sonrası '+r.later+')':'')).join('\n');
+  const text='KPSS 2026/3 · '+education.label+' tercih taslağı\n'+a.map((r,i)=>(i+1)+'. '+r.code+' · '+r.role+' ('+r.codes+') · '+r.city+' · '+r.name+(r.later?' (Açılış sonrası '+r.later+')':'')).join('\n');
   const manual=()=>{dialog('Tercih listeniz','<textarea readonly id="copyArea" aria-label="Liste metni"></textarea>');$('copyArea').value=text;$('copyArea').select()};
   if(!navigator.clipboard)return manual();
   navigator.clipboard.writeText(text).then(()=>toast('Liste kopyalandı')).catch(manual);
@@ -360,6 +447,10 @@ $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&!e.target.co
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
  const {view:v,op,code,city,detail:id,page:p}=b.dataset;
+ if(b.dataset.level){
+  if(b.dataset.level===level){revision++;loading();updateRoute();return}
+  return openLevel({id:b.dataset.level});
+ }
  if(v)return go(v);
  if(city)return go('all',city,true);
  if(id)return detail(id);
@@ -371,7 +462,7 @@ document.addEventListener('click',e=>{
  if(op==='sources')return sources();
  if(op==='privacy')return privacy();
  if(op==='report')return report(b.dataset.entry);
- if(op==='confirmClear')return dialog('Verileri temizle','<h2>Tercih listeniz silinsin mi?</h2><p>Bu tarayıcıdaki '+list.length+' tercihiniz, bu sayfadaki puanınız ve aramalarınız silinecek. Bu işlem geri alınamaz. İndirilmiş dosyalar ve ÖSYM AİS üzerindeki tercihler etkilenmez.</p><div class="lineActions"><button class="outline" data-op="privacy">Vazgeç</button><button class="primary dangerConfirm" data-op="clearLocal">Evet, temizle</button></div>');
+ if(op==='confirmClear')return dialog('Verileri temizle','<h2>Tüm tercih listeleriniz silinsin mi?</h2><p>Bu tarayıcıda kayıtlı lisans, ön lisans ve ortaöğretim tercihleri, bu sayfadaki puanınız ve aramalarınız silinecek. Bu işlem geri alınamaz. İndirilmiş dosyalar ve ÖSYM AİS üzerindeki tercihler etkilenmez.</p><div class="lineActions"><button class="outline" data-op="privacy">Vazgeç</button><button class="primary dangerConfirm" data-op="clearLocal">Evet, temizle</button></div>');
  if(op==='clearLocal')return clearLocal();
  if(op==='close')return $('dialog').close();
  if(op==='archive'){
@@ -400,6 +491,6 @@ document.addEventListener('click',e=>{
 });
 for(const k of ['city','kind','period','sort','query','score'])$(k).addEventListener(k==='query'||k==='score'?'input':'change',()=>{page=1;render()});
 for(const id of ['job','branch'])$(id).addEventListener('change',()=>switchScope());
-window.addEventListener('hashchange',()=>switchScope(true));
-window.addEventListener('storage',e=>{if(e.key===storeKey||e.key===null){try{const l=JSON.parse(e.newValue||'[]');if(Array.isArray(l)){list=[...new Set(l.filter(c=>places.has(c)))].slice(0,30);render()}}catch{}}});
-go('all','',true,false);
+window.addEventListener('hashchange',()=>openLevel(readRoute()));
+window.addEventListener('storage',e=>{if(level&&(e.key===storeKey||e.key===null)){readList();render()}});
+openLevel(readRoute());

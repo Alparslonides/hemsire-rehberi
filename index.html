@@ -6,14 +6,13 @@
 <meta name="theme-color" content="#f5f8fc">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="description" content="KPSS 2026/3 Sağlık Bakanlığı lisans tercih rehberi. Hemşire, ebe ve diğer lisans unvanlarında kontenjanları inceleyin, geçmiş puanları karşılaştırın ve listenizi hazırlayın.">
-<title>Tercih Defteri · KPSS 2026/3 Lisans</title>
+<meta name="description" content="KPSS 2026/3 Sağlık Bakanlığı lisans, ön lisans ve ortaöğretim kadrolarını inceleyin, geçmiş puanlarla karşılaştırın ve tercih listenizi hazırlayın.">
+<title>Tercih Defteri · KPSS 2026/3</title>
 <link rel="icon" href="simge.svg" type="image/svg+xml">
-<link rel="stylesheet" href="stil.css?v=4">
-<script src="veri.js?v=4" defer></script>
-<script src="rehber.js?v=4" defer></script>
+<link rel="stylesheet" href="stil.css?v=5">
+<script src="rehber.js?v=5" defer></script>
 </head>
-<body>
+<body class="initial">
 <header><div class="wrap bar">
 <a class="brand" href="./"><img src="simge.svg" width="36" height="36" alt="">Tercih Defteri</a>
 <nav aria-label="Sayfalar" id="nav">
@@ -31,9 +30,15 @@
 <h1 id="title">Hemşire tercih rehberi</h1>
 <p id="subtitle">60 ilde 380 tercih kodu ve 11.263 kontenjan</p>
 <div id="scope" class="scope">
-<label class="field"><span>Unvan</span><select id="job" aria-label="Lisans unvanı"><option value="hemsire">Hemşire</option></select></label>
+<div class="levels" role="group" aria-label="Öğrenim düzeyi">
+<button type="button" data-level="lisans" aria-pressed="true">Lisans</button>
+<button type="button" data-level="onlisans" aria-pressed="false">Ön lisans</button>
+<button type="button" data-level="ortaogretim" aria-pressed="false">Ortaöğretim</button>
+</div>
+<label class="field" id="jobField"><span>Unvan</span><select id="job" aria-label="Unvan"><option value="hemsire">Hemşire</option></select></label>
 <label class="field" id="branchField" hidden><span>Branş</span><select id="branch" aria-label="Mühendislik branşı ve nitelik kodu"></select></label>
 </div>
+<p id="loadStatus" role="status" hidden></p>
 </div>
 <img class="scene" src="hastane.svg" alt="">
 </section>
@@ -75,7 +80,7 @@
 <div class="pages" id="pages"></div>
 </main>
 <footer class="wrap">
-<div>Tercih Defteri · Bağımsız lisans tercih rehberi</div>
+<div>Tercih Defteri · Bağımsız KPSS tercih rehberi</div>
 <p>Verileri ÖSYM’nin kamuya açık tablolarından derledik. Rehber otomatik güncellenmez. Değişiklikler için <a href="https://www.osym.gov.tr/" target="_blank" rel="noopener noreferrer">ÖSYM duyurularını</a> kontrol edin.</p>
 <div class="footLinks"><button data-op="sources" class="link">Kaynaklar ve yöntem</button><button data-op="privacy" class="link">Gizlilik ve kayıtlı veriler</button><button data-op="report" class="link">Hata bildir</button></div>
 </footer>
