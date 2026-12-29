@@ -36,25 +36,91 @@ const sum=arr=>arr.reduce((t,r)=>t+r.n,0);
 const cities=arr=>Array.from(new Set(arr.map(r=>r.city))).sort((a,b)=>a.localeCompare(b,'tr'));
 const link=(href,label)=>'<a rel="noopener noreferrer" target="_blank" href="'+href+'">'+label+'</a>';
 const pdf=(p,n)=>link(urls[p]+'#page='+n,'ÖSYM · s. '+n);
-const past=window.VERI.past.map(([period,code,sb,city,name,min,max,n,placed,page,match],id)=>{
+const {jobs,quals}=window.VERI;
+const engineering=Object.keys(quals).filter(q=>quals[q][0]==='muhendis');
+const kindNames={dh:'Devlet hastanesi',eah:'Eğitim ve araştırma',sh:'Şehir hastanesi',tsm:'Toplum sağlığı merkezi',ahb:'Aile hekimliği birimi',district:'İlçe sağlık müdürlüğü',province:'İl sağlık müdürlüğü',central:'Genel müdürlük',tooth:'Ağız ve diş sağlığı',lab:'Laboratuvar',ambulance:'Ambulans servisi',other:'Diğer kurumlar'};
+const qualifier=q=>[q,quals[q][1]].filter(Boolean).join(' · ');
+const roleName=q=>jobs[quals[q][0]]+(quals[q][2]?' · '+quals[q][2]:'');
+const roleInfo=q=>({q,job:quals[q][0],role:roleName(q),codes:qualifier(q)});
+const requirements='https://dokuman.osym.gov.tr/web/2026/12/nitelikler-aha8fi-29124722.pdf';
+const rules='https://dokuman.osym.gov.tr/web/2026/12/genel-bilgiler-6aqtc2-29124432.pdf';
+const allPast=window.VERI.past.map(([period,code,sb,city,name,min,max,n,placed,page,match,q,area,guidePage],id)=>{
  const publishable=placed>1&&typeof min==='string'&&typeof max==='string';
- return {period,code,sb,city,name,min:publishable?min:null,max:publishable?max:null,n,placed,page,match,id,
-  points:publishable?num(min):null,search:clean([name,city,code,sb].join(' '))};
+ return {period,code,sb,city,name,min:publishable?min:null,max:publishable?max:null,n,placed,page,match,id,area,guidePage,...roleInfo(q),
+  points:publishable?num(min):null,search:clean([name,city,code,sb,roleName(q),qualifier(q),area].join(' '))};
 });
-const rows=window.VERI.current.map(([code,sb,city,name,n,cat,page,later,note,original])=>{
- const history=past.filter(x=>x.match===code).sort((a,b)=>b.period.localeCompare(a.period));
+// Only validated matches have a current code. Never use a hospital name alone.
+const byCode=new Map();
+for(const x of allPast){
+ if(!x.match)continue;
+ if(!byCode.has(x.match))byCode.set(x.match,[]);
+ byCode.get(x.match).push(x);
+}
+const allRows=window.VERI.current.map(([code,sb,city,name,n,cat,page,later,q])=>{
+ const history=(byCode.get(code)||[]).filter(x=>x.q===q&&x.sb===sb&&x.city===city).sort((a,b)=>b.period.localeCompare(a.period));
  const scores=history.filter(x=>x.points!=null);
- return {code,sb,city,name,n,cat,page,later,note,original,history,scores,points:scores[0]?.points,search:clean([city,original,code,sb,later,cat,cat==='eah'?'eğitim ve araştırma hastanesi':''].join(' '))};
+ const area=city==='Merkez'?'Merkez':'Taşra';
+ return {code,sb,city,name,n,cat,page,later,area,...roleInfo(q),history,scores,points:scores[0]?.points,
+  search:clean([city,name,code,sb,later,cat,kindNames[cat],roleName(q),qualifier(q),cat==='eah'?'eğitim ve araştırma hastanesi':''].join(' '))};
 });
-const places=new Map(rows.map(r=>[r.code,r]));
-const totals=cities(rows).map(city=>{const a=rows.filter(x=>x.city===city);return {city,n:sum(a),count:a.length,search:clean(city),name:city}});
+const places=new Map(allRows.map(r=>[r.code,r]));
 const periods=Object.keys(guides);
-const titles={
- all:['KPSS 2026/3 · LİSANS · 4605','Hemşire tercih rehberi','60 ilde 380 tercih kodu ve 11.263 kontenjan'],
- past:['LİSANS · HEMŞİRE','Geçmiş taban puanları',fmt(past.length)+' kaydın '+fmt(past.filter(r=>r.points!=null).length)+' tanesinde puan gösteriliyor.'],
- city:['KPSS 2026/3 · LİSANS','İllere göre kontenjanlar','Kurumları görmek için bir il seçin.'],
- list:['KPSS 2026/3 · LİSANS','Tercih listem','Sıralamanız bu tarayıcıda saklanır.']
-};
+const optionList=entries=>entries.map(([value,label])=>new Option(label,value));
+const alpha=(a,b)=>a[1].localeCompare(b[1],'tr');
+$('job').replaceChildren(...optionList([['hemsire',jobs.hemsire],['tum','Tüm unvanlar'],...Object.entries(jobs).filter(([id])=>id!=='hemsire').sort(alpha)]));
+$('branch').replaceChildren(new Option('Tüm branşlar',''),...optionList(engineering.map(q=>[q,q+' · '+quals[q][2]])));
+let rows,past,totals,largest,titles,role,branch,caption;
+function setScope(job,code){
+ role=job==='tum'||Object.hasOwn(jobs,job)?job:'hemsire';
+ branch=role==='muhendis'&&engineering.includes(code)?code:'';
+ $('job').value=role;$('branch').value=branch;
+ $('branchField').hidden=role!=='muhendis';
+ const belongs=x=>(role==='tum'||x.job===role)&&(!branch||branch===x.q);
+ rows=allRows.filter(belongs);past=allPast.filter(belongs);
+ const sums=new Map(),kinds=new Set();
+ for(const r of rows){
+  kinds.add(r.cat);
+  if(!sums.has(r.city))sums.set(r.city,{city:r.city,name:r.city,n:0,count:0,search:clean(r.city)});
+  const entry=sums.get(r.city);entry.count++;entry.n+=r.n;
+ }
+ totals=[...sums.values()];
+ largest=Math.max(...totals.map(r=>r.n));
+ $('kind').replaceChildren(new Option('Kurum türü',''),...optionList(Object.entries(kindNames).filter(([k])=>kinds.has(k))));
+ const q=role==='tum'?'':role==='muhendis'?branch:rows[0].q;
+ const shortName=role==='is-ve-ugrasi-terapisti'?'Ergoterapist':jobs[role];
+ caption=role==='tum'?'Tüm unvanlar':shortName+(branch?' · '+quals[branch][2]:'');
+ const tag='KPSS 2026/3 · LİSANS'+(q?' · '+qualifier(q):role==='tum'?' · '+Object.keys(jobs).length+' UNVAN':' · '+engineering.length+' BRANŞ');
+ const centre=sums.has('Merkez'),towns=sums.size-Number(centre);
+ const locationText=centre?(towns?towns+' il ve merkez teşkilatında':'Merkez teşkilatında'):towns+' ilde';
+ const title=(role==='tum'?'Lisans':shortName)+' tercih rehberi';
+ const pastText=past.length?fmt(past.length)+' geçmiş kayıt · '+fmt(past.filter(r=>r.points!=null).length)+' karşılaştırılabilir puan':'Bu seçim için dört dönemde aynı nitelik koduyla kayıt bulunamadı.';
+ titles={
+  all:[tag,title,locationText+' '+fmt(rows.length)+' tercih kodu ve '+fmt(sum(rows))+' kontenjan'],
+  past:['LİSANS · '+caption.toLocaleUpperCase('tr'),'Geçmiş taban puanları',pastText],
+  city:[tag,centre&&!towns?'Merkez kontenjanları':'İllere göre kontenjanlar',centre?(towns?'Kurumlar için bir il veya merkez teşkilatını seçin.':'Kurumu görmek için Merkez satırını seçin.'):'Kurumları görmek için bir il seçin.'],
+  list:['KPSS 2026/3 · LİSANS','Tercih listem','Sıralamanız bu tarayıcıda saklanır.']
+ };
+ document.title=caption+' · KPSS 2026/3 Lisans | Tercih Defteri';
+}
+function scopeFromUrl(){
+ const [job,code]=location.hash.slice(1).split('/');
+ setScope(job,code);
+}
+function switchScope(fromUrl=false){
+ if(fromUrl)scopeFromUrl();
+ else{
+  setScope($('job').value,$('branch').value);
+  // A copied link carries only the public job and branch, never scores or lists.
+  const fragment=role==='hemsire'?'':'#'+role+(branch?'/'+branch:'');
+  try{history.replaceState(null,'',location.pathname+location.search+fragment)}catch{}
+ }
+ for(const k in state)state[k]={};
+ const previous=view;
+ go(view==='list'?'all':view,'',true,false);
+ state[previous]={};
+}
+scopeFromUrl();
+
 const storeKey='hemsire-rehberi-2026-3-v1';
 let list=[],local=true;
 try{const raw=JSON.parse(localStorage.getItem(storeKey)||'[]');if(Array.isArray(raw))list=[...new Set(raw.filter(c=>places.has(c)))].slice(0,30)}catch{local=false}
@@ -73,7 +139,7 @@ function save(msg){
 }
 function remember(){
  state[view]={page,q:$('query').value,city:$('city').value,kind:$('kind').value,period:$('period').value,sort:$('sort').value,
- scored:pressed('scored'),special:pressed('special'),lower:pressed('lower')};
+ scored:pressed('scored'),special:pressed('special'),family:pressed('family'),lower:pressed('lower')};
 }
 function go(v,city='',clear=false,scroll=true){
  if(!titles[v])return;
@@ -87,11 +153,15 @@ function go(v,city='',clear=false,scroll=true){
  $('periodField').hidden=!archive;$('scoreField').hidden=town;
  $('city').parentElement.hidden=town;
  document.querySelector('.row').classList.toggle('only',town);
- $('scored').hidden=$('special').hidden=!all;
- $('query').value=s.q||'';$('query').placeholder=town?'İl ara':'İl, kurum veya ÖSYM kodu';
- $('city').replaceChildren(new Option('Tüm iller',''),...cities(archive?past:rows).map(c=>new Option(c,c)));
- $('city').value=city||s.city||'';$('kind').value=s.kind||'';$('period').value=s.period||'';
- for(const k of ['scored','special','lower'])press(k,!!s[k]);
+ $('scope').hidden=saved;
+ $('special').hidden=!all||!rows.some(r=>r.later);
+ $('family').hidden=!all||!rows.some(r=>r.cat==='ahb');
+ $('scored').hidden=!all||!rows.some(r=>r.scores.length);
+ $('query').value=s.q||'';$('query').placeholder=town?'İl ara':role==='tum'?'Unvan, il, kurum veya kod':'İl, kurum veya ÖSYM kodu';
+ $('query').setAttribute('aria-label',$('query').placeholder);
+ $('city').replaceChildren(new Option('Tüm iller',''),...cities(archive?past:rows).map(c=>new Option(c==='Merkez'?'Merkez teşkilatı':c,c)));
+ $('city').value=city||s.city||'';if($('city').selectedIndex<0)$('city').value='';$('kind').value=s.kind||'';$('period').value=s.period||'';
+ for(const k of ['scored','special','family','lower'])press(k,!!s[k]);
  $('sortField').hidden=saved;
  const sorts={quota:'En çok kontenjan',name:town?'İl adı A–Z':'Kurum adı A–Z',...(town?{codes:'En çok kod'}:{low:'En düşük puan',high:'En yüksek puan'}),...(archive?{recent:'Yeni dönem önce'}:{})};
  $('sort').replaceChildren(...Object.entries(sorts).map(([key,text])=>new Option(text,key)));
@@ -118,7 +188,7 @@ function results(){
  const filtered=arr.filter(r=>q.every(t=>r.search.split(' ').some(word=>word.startsWith(t))||(/^\d+$/.test(t)&&r.search.includes(t)))&&(view==='city'||(
  (!city||city===r.city)&&(!pressed('lower')||(r.points!=null&&r.points<=points))&&
  (view==='past'?(!period||period===r.period):
- ((!cat||cat===r.cat)&&(!pressed('scored')||r.scores.length)&&(!pressed('special')||r.note))))));
+ ((!cat||cat===r.cat)&&(!pressed('scored')||r.scores.length)&&(!pressed('special')||r.later)&&(!pressed('family')||r.cat==='ahb'))))));
  const sort=$('sort').value;
  filtered.sort((a,b)=>{
   if(sort==='low'||sort==='high'){
@@ -142,7 +212,7 @@ function header(){
  return '<div class="item head '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span>Sıra</span>':'')+'<span>Kurum ve tercih kodu</span><span class="center">Kontenjan</span><span class="center">Taban puan</span><span class="center">'+(archive?'Tavan puan':saved?'Sırala':'Liste')+'</span></div>';
 }
 function item(r,i){
- if(view==='city')return '<button class="village" data-city="'+r.city+'"><span>'+r.city+'</span><span class="track"><i style="width:'+100*r.n/3825+'%"></i></span><span class="secondary">'+r.count+' kod</span><strong>'+fmt(r.n)+' kontenjan</strong></button>';
+ if(view==='city')return '<button class="village" data-city="'+r.city+'"><span>'+r.city+'</span><span class="track"><i style="width:'+100*r.n/largest+'%"></i></span><span class="secondary">'+r.count+' kod</span><strong>'+fmt(r.n)+' kontenjan</strong></button>';
  const archive=view==='past',saved=view==='list',on=list.includes(r.code);
  const latest=archive?r:r.scores[0],id=archive?'p'+r.id:r.code;
  const metric=(label,val)=>'<div class="metric"><span class="sm">'+label+'</span>'+val+'</div>';
@@ -151,9 +221,9 @@ function item(r,i){
  const scoreCells=archive&&r.points==null?'<div class="metric suppressed"><span class="missing">Tek yerleşen · Puan gösterilmez</span></div>':
  metric('Taban puan',latest?'<b class="number">'+latest.min+'</b>'+(archive?'':'<small>KPSS '+latest.period+'</small>')+diff(r):'<span class="missing">'+(r.history.length?'Tek yerleşen':'Eşleşme yok')+'</span>')+right;
  return '<article class="item '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span class="rank">'+(i+1)+'</span>':'')+
- '<div class="txt"><button class="place" data-detail="'+id+'">'+r.name+'</button>'+
+ '<div class="txt">'+((role==='tum'||saved||r.job==='muhendis')?'<div class="position">'+r.role+' · '+r.codes+'</div>':'')+'<button class="place" data-detail="'+id+'">'+r.name+'</button>'+
  '<div class="meta"><span class="location">'+icon('pin')+r.city+'</span>'+(archive?'<span>KPSS '+r.period+'</span>':'')+'<span>ÖSYM '+r.code+'</span></div>'+
- (r.later?'<div class="note">'+icon('info')+'Açılış sonrası görev yeri · '+r.later+'</div>':'')+'</div>'+
+ (r.later?'<div class="note">'+icon('info')+'Açılış sonrası görev yeri · '+r.later+'</div>':r.cat==='ahb'?'<div class="note">'+icon('info')+'Aile hekimliği biriminde görevlendirme</div>':'')+'</div>'+
  metric('Kontenjan','<b>'+fmt(r.n)+'</b>')+
  scoreCells+'</article>';
 }
@@ -164,12 +234,14 @@ function render(){
  const start=(page-1)*limit;
  $('count').textContent=list.length;
  $('listActions').hidden=view!=='list'||!list.length;
- if(view==='list')$('subtitle').textContent=local?'Sıralamanız bu tarayıcıda saklanır. Resmî başvuru için ÖSYM AİS’i kullanın.':'Tarayıcı kaydetmeye izin vermiyor. Sayfayı kapatmadan listeyi kopyalayın.';
- $('total').innerHTML=view==='list'?n+' / 30 tercih':fmt(n)+(view==='city'?' il':view==='past'?' kayıt':' tercih kodu')+'<span>'+fmt(sum(arr))+' kontenjan</span>';
- $('clear').hidden=!($('city').value||$('query').value||$('kind').value||$('period').value||pressed('special')||pressed('scored')||pressed('lower')||$('score').value);
+ if(view==='list')$('subtitle').textContent=!local?'Tarayıcı kaydetmeye izin vermiyor. Sayfayı kapatmadan listeyi kopyalayın.':new Set(arr.map(r=>r.q)).size>1?'Listede farklı nitelik kodları var. Her tercih için mezuniyet koşullarını kontrol edin.':'Tüm unvanlar için ortak listeniz bu tarayıcıda saklanır. Resmî başvuru için ÖSYM AİS’i kullanın.';
+ let label=fmt(n)+(view==='past'?' kayıt':' tercih kodu');
+ if(view==='city')label=arr.some(r=>r.city==='Merkez')?(n===1?'Merkez teşkilatı':(n-1)+' il ve merkez'):n+' il';
+ $('total').innerHTML=view==='list'?n+' / 30 tercih':label+'<span>'+fmt(sum(arr))+' kontenjan</span>';
+ $('clear').hidden=!($('city').value||$('query').value||$('kind').value||$('period').value||pressed('special')||pressed('family')||pressed('scored')||pressed('lower')||$('score').value);
  $('tools').hidden=view==='city'||(view==='past'&&$('clear').hidden&&points===null);
  $('results').innerHTML=n?((view==='city'?'':header())+arr.slice(start,start+limit).map((r,i)=>item(r,start+i)).join('')):
- '<div class="empty">'+icon(view==='list'?'mark':'search')+(view==='list'?'<h3>Listeniz henüz boş</h3><p>Kurumun yanındaki ayraç simgesiyle listenize ekleyin.</p><button data-op="browse" class="primary">Kurumlara göz at</button>':'<h3>Eşleşen kayıt bulunamadı</h3><p>Farklı bir il, kurum adı veya kod deneyin.</p><button class="primary" data-op="reset">Aramayı temizle</button>')+'</div>';
+ '<div class="empty">'+icon(view==='list'?'mark':'search')+(view==='past'&&!past.length?'<h3>Bu branşta geçmiş kayıt yok</h3><p>İncelenen dönemlerde aynı nitelik kodu bulunamadı.</p>':view==='list'?'<h3>Listeniz henüz boş</h3><p>Kurumun yanındaki ayraç simgesiyle listenize ekleyin.</p><button data-op="browse" class="primary">Kurumlara göz at</button>':'<h3>Eşleşen kayıt bulunamadı</h3><p>Farklı bir il, kurum adı veya kod deneyin.</p><button class="primary" data-op="reset">Aramayı temizle</button>')+'</div>';
  let links='';
  if(amount>1){
   const first=Math.max(1,Math.min(page-1,amount-2));
@@ -187,20 +259,26 @@ function dialog(title,content){
  $('dialog').querySelector('[data-op=close]').focus({preventScroll:true});
 }
 function detail(id){
- const isPast=id.startsWith('p'),r=isPast?past[Number(id.slice(1))]:places.get(id);
+ const isPast=id.startsWith('p'),r=isPast?allPast[Number(id.slice(1))]:places.get(id);
  if(!r)return;
- const info='<div class="eyebrow">'+r.city+' · '+(isPast?r.period:'2026/3')+'</div><h2>'+r.name+'</h2><p>ÖSYM '+r.code+' · SB '+r.sb+' · '+r.n+' kontenjan</p>';
+ const info='<div class="eyebrow">'+r.city+' · '+(isPast?r.period:'2026/3')+'</div><h2>'+r.name+'</h2><p><strong>'+r.role+'</strong> · Lisans · '+r.area+'</p><p>ÖSYM '+r.code+' · SB '+r.sb+' · '+r.n+' kontenjan</p>';
  const correction='<button class="link reportLink" data-op="report" data-entry="'+id+'">Bu kayıtta hata bildir</button>';
  if(isPast){
-  dialog('Geçmiş yerleştirme',info+periodRow(r)+(r.match?'<div class="lineActions"><button class="primary" data-detail="'+r.match+'">2026/3 kurumunu incele</button></div>':'<p>Bu kaydın 2026/3 listesinde doğrulanmış eşleşmesi bulunmuyor.</p>')+correction);return;
+  dialog('Geçmiş yerleştirme',info+'<p>Nitelik kodu · '+r.codes+' · '+link(guides[r.period]+'#page='+r.guidePage,'Geçmiş kılavuz')+'</p>'+periodRow(r)+(r.match?'<div class="lineActions"><button class="primary" data-detail="'+r.match+'">2026/3 kurumunu incele</button></div>':'<p>Bu kaydın 2026/3 listesinde doğrulanmış eşleşmesi bulunmuyor.</p>')+correction);return;
  }
  const scores=r.history.map(periodRow).join('');
  const on=list.includes(id);
- dialog('Kurum ayrıntıları',info+'<p>Nitelik 4605 · Lisans · Taşra · '+pdf('2026/3',r.page)+'</p>'+
- (r.note?'<p class="notice"><strong>Açılış sonrası görev yeri · '+r.later+'</strong><br>'+r.note+' Geçmiş puanlar ilk kuruma aittir. '+pdf('2026/3',r.page)+'</p>':'')+
+ const special=r.q.startsWith('73')||quals[r.q][1];
+ const note=r.later?'<strong>Açılış sonrası görev yeri · '+r.later+'</strong><br>İlk atama yukarıdaki kuruma yapılır. Açılış tamamlandığında il sağlık müdürlüğü yeni kuruma atamayı planlar. Geçmiş puanlar ilk kuruma aittir.':
+  r.cat==='ahb'?'<strong>Aile hekimliği görevlendirmesi</strong><br>İlk atama ilçe sağlık müdürlüğüne veya toplum sağlığı merkezine yapılır. Göreve listelenen aile hekimliği biriminde başlanır.':'';
+ dialog('Kurum ayrıntıları',info+
+ '<p>'+link(requirements,'Nitelik kodu · '+r.codes)+' · '+pdf('2026/3',r.page)+'</p>'+
+ (r.job==='muhendis'?'<p>Branş adları kısaltılmıştır. Mezuniyet programınızı nitelik belgesinden doğrulayın.</p>':'')+
+ (special?'<p class="notice">Bu unvan için '+link(rules+'#page=9','özel başvuru şartlarını')+' ve kabul edilen eğitim programlarını kontrol edin.</p>':'')+
+ (note?'<p class="notice">'+note+' '+pdf('2026/3',r.page)+'</p>':'')+
  '<h3>Geçmiş yerleştirme puanları</h3>'+(scores||'<p>Bu kurum için incelenen dört dönemde doğrulanmış bir puan eşleşmesi yok.</p>')+
  '<p>Yerleştirme dönemleri farklı sınavlara dayanabilir. Önceki puanlar gelecek yerleştirmeyi garanti etmez.</p>'+
- '<div class="lineActions"><button data-code="'+id+'" data-op="save" class="primary">'+icon(on?'check':'mark')+(on?'Listeden çıkar':'Listeme ekle')+'</button><button data-op="archive" data-town="'+r.city+'" class="outline">İldeki geçmiş puanlar</button></div>'+correction);
+ '<div class="lineActions"><button data-code="'+id+'" data-op="save" class="primary">'+icon(on?'check':'mark')+(on?'Listeden çıkar':'Listeme ekle')+'</button><button data-op="archive" data-code="'+r.code+'" class="outline">Bu unvanın geçmiş puanları</button></div>'+correction);
 }
 function periodRow(x){
  const fields=x.points==null?'<span class="protected">Tek kişi yerleştiği için puan gösterilmiyor.</span>':
@@ -209,11 +287,11 @@ function periodRow(x){
 }
 function sources(){
  const matches=rows.filter(r=>r.history.length).length,shown=rows.filter(r=>r.scores.length).length;
- dialog('Kaynaklar ve yöntem','<h2>ÖSYM lisans tabloları</h2><p><strong>Veri tarihi · '+$('dataDate').textContent+'</strong></p><p>ÖSYM’nin kamuya açık tablolarından yalnızca Sağlık Bakanlığının lisans düzeyindeki hemşire pozisyonlarını derledik. Aşağıdaki resmî belgeler sonradan güncellenmiş olabilir. Tercihinizi göndermeden önce kodları, koşulları ve görev yerini kontrol edin.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo 3 · Sözleşmeli personel pozisyonları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/genel-bilgiler-6aqtc2-29124432.pdf','Genel bilgiler ve tercih kuralları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/nitelikler-aha8fi-29124722.pdf','Aranan nitelikler · 4605')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
+ dialog('Kaynaklar ve yöntem','<h2>ÖSYM lisans tabloları</h2><p><strong>Veri tarihi · '+$('dataDate').textContent+'</strong></p><p>Sağlık Bakanlığının KPSS 2026/3 Tablo 3 belgesindeki 18 lisans unvanını derledik. Merkez teşkilatı ayrı gösterilir. Ön lisans ve ortaöğretim pozisyonları dahil değildir. Aşağıdaki resmî belgeler sonradan güncellenmiş olabilir. Tercihinizi göndermeden önce kodları, koşulları ve görev yerini kontrol edin.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo 3 · Sözleşmeli personel pozisyonları')+'</li><li>'+link(rules,'Genel bilgiler ve tercih kuralları')+'</li><li>'+link(requirements,'Aranan nitelikler ve mezuniyet koşulları')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
  periods.map(p=>'<li><b>'+p+'</b> · '+link(urls[p],'Taban ve tavan puanları')+' · '+link(guides[p],'Kurum kodları')+'</li>').join('')+'</ul>'+
- '<h3>Kurumlar nasıl eşleştirildi?</h3><p>İl, Sağlık Bakanlığı kodu ve kurum adı birlikte karşılaştırıldı. Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Başka görev yerine ayrılmış geçmiş tercihler ve aile hekimliği birimleri güncel hastane puanlarına katılmadı. Kurum türünü ilk atamanın yapıldığı kurumun adına göre belirledik.</p>'+
+ '<h3>Kurumlar nasıl eşleştirildi?</h3><p>Geçmiş puanlarda güncel lisans unvanlarına ve nitelik kodlarına karşılık gelen kayıtlar yer alır. Eşleştirme için ayrıca il, teşkilat, Sağlık Bakanlığı kodu ve kurum adı kontrol edildi. Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Başka görev yerine ayrılmış geçmiş tercihler ve aile hekimliği birimleri güncel hastane puanlarına katılmadı. Aile hekimliği görevlendirmelerini ayrı gösterdik. Diğer kurum türlerini ilk atamanın yapıldığı kurumun adına göre belirledik.</p>'+
  '<h3>Hangi puan gösteriliyor?</h3><p>Taban puan, ilgili tercihe yerleşenler arasındaki en düşük puandır. Güncel kurumlarda ve CSV dosyasında, en az iki kişinin yerleştiği en yeni eşleşmeyi ve dönemini gösteriyoruz. Tek kişinin yerleştiği dönemlerin puanları karşılaştırmaya girmez.</p>'+
- '<p>'+rows.length+' güncel kodun '+shown+' tanesinde karşılaştırılabilir puan var. '+(matches-shown)+' kodda yalnızca tek kişilik sonuçlar var. '+(rows.length-matches)+' kodda geçmiş eşleşme bulunamadı. Eksik puanlar için tahmin yapılmadı.</p>'+
+ '<h3>'+caption+'</h3><p>'+fmt(rows.length)+' güncel kodun '+shown+' tanesinde karşılaştırılabilir puan var. '+(matches-shown)+' kodda yalnızca tek kişilik sonuçlar var. '+(rows.length-matches)+' kodda geçmiş eşleşme bulunamadı. Eksik puanlar için tahmin yapılmadı.</p>'+
  '<div class="lineActions"><button class="outline" data-op="privacy">Gizlilik</button><button class="outline" data-op="report">Hata bildir</button></div>');
 }
 function privacy(){
@@ -240,7 +318,7 @@ function clearLocal(){
  toast('Bu tarayıcıdaki tercih listeniz, puanınız ve aramalarınız temizlendi.');
 }
 function report(id){
- const r=id?.startsWith('p')?past[Number(id.slice(1))]:places.get(id);
+ const r=id?.startsWith('p')?allPast[Number(id.slice(1))]:places.get(id);
  const tag=r?'KPSS '+(r.period||'2026/3')+' · ÖSYM '+r.code:'';
  const url=new URL('https://github.com/Alparslonides/hemsire-rehberi/issues/new');
  url.searchParams.set('title',tag||'Rehberde veri düzeltmesi');
@@ -266,12 +344,12 @@ function exportList(csv){
  const a=chosen();
  if(!a.length)return;
  if(csv){
-  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Karşılaştırma dönemi','Taban puan','PDF sayfası','Veri tarihi','Puan durumu'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page,$('dataDate').dateTime,r.scores.length?'En az iki yerleşen':r.history.length?'Tek yerleşen':'Eşleşme yok'])];
+  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Karşılaştırma dönemi','Taban puan','PDF sayfası','Veri tarihi','Puan durumu','Unvan','Nitelik kodları','Teşkilat','Görevlendirme'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page,$('dataDate').dateTime,r.scores.length?'En az iki yerleşen':r.history.length?'Tek yerleşen':'Eşleşme yok',r.role,r.codes,r.area,r.cat==='ahb'?'Aile hekimliği birimi':''])];
   const s=fields.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(';')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\uFEFF',s],{type:'text/csv;charset=utf-8'})),anchor=document.createElement('a');
-  anchor.href=url;anchor.download='hemsire-tercihlerim-2026-3.csv';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  anchor.href=url;anchor.download='lisans-tercihlerim-2026-3.csv';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
  }else{
-  const text='KPSS 2026/3 · Hemşire tercih taslağı\n'+a.map((r,i)=>(i+1)+'. '+r.code+' · '+r.city+' · '+r.name+(r.later?' (Açılış sonrası '+r.later+')':'')).join('\n');
+  const text='KPSS 2026/3 · Lisans tercih taslağı\n'+a.map((r,i)=>(i+1)+'. '+r.code+' · '+r.role+' ('+r.codes+') · '+r.city+' · '+r.name+(r.later?' (Açılış sonrası '+r.later+')':'')).join('\n');
   const manual=()=>{dialog('Tercih listeniz','<textarea readonly id="copyArea" aria-label="Liste metni"></textarea>');$('copyArea').value=text;$('copyArea').select()};
   if(!navigator.clipboard)return manual();
   navigator.clipboard.writeText(text).then(()=>toast('Liste kopyalandı')).catch(manual);
@@ -281,12 +359,14 @@ $('dialog').addEventListener('close',()=>{if(lastFocus?.isConnected)lastFocus.fo
 $('dialog').addEventListener('click',e=>{if(e.target===$('dialog')&&!e.target.contains(e.composedPath()[0]?.parentElement))$('dialog').close()});
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.disabled)return;
- const {view:v,op,code,city,detail:id,page:p,town}=b.dataset;
+ const {view:v,op,code,city,detail:id,page:p}=b.dataset;
  if(v)return go(v);
  if(city)return go('all',city,true);
  if(id)return detail(id);
  if(p){page=Number(p);render();$('resultTop').scrollIntoView({block:'start'});return}
- if(['scored','special','lower'].includes(b.id)){press(b.id,!pressed(b.id));page=1;render();return}
+ if(['scored','special','family','lower'].includes(b.id)){press(b.id,!pressed(b.id));
+  if(pressed(b.id)&&['special','family'].includes(b.id))press(b.id==='special'?'family':'special',false);
+  page=1;render();return;}
  if(op==='reset'||b.id==='clear')return reset();
  if(op==='sources')return sources();
  if(op==='privacy')return privacy();
@@ -294,7 +374,15 @@ document.addEventListener('click',e=>{
  if(op==='confirmClear')return dialog('Verileri temizle','<h2>Tercih listeniz silinsin mi?</h2><p>Bu tarayıcıdaki '+list.length+' tercihiniz, bu sayfadaki puanınız ve aramalarınız silinecek. Bu işlem geri alınamaz. İndirilmiş dosyalar ve ÖSYM AİS üzerindeki tercihler etkilenmez.</p><div class="lineActions"><button class="outline" data-op="privacy">Vazgeç</button><button class="primary dangerConfirm" data-op="clearLocal">Evet, temizle</button></div>');
  if(op==='clearLocal')return clearLocal();
  if(op==='close')return $('dialog').close();
- if(op==='archive'){$('dialog').close();return go('past',town,true)}
+ if(op==='archive'){
+  const r=places.get(code);$('dialog').close();
+  $('job').value=r.job;$('branch').value=r.job==='muhendis'?r.q:'';
+  switchScope();
+  const hasCity=past.some(x=>x.city===r.city);
+  go('past',hasCity?r.city:'',true);
+  if(!hasCity&&past.length)toast('Bu ilde geçmiş kayıt yok. Tüm iller gösteriliyor.');
+  return;
+ }
  if(op==='browse')return go('all','',true);
  if(op==='csv'||op==='copy')return exportList(op==='csv');
  if(op==='save'||op==='remove'){
@@ -311,5 +399,7 @@ document.addEventListener('click',e=>{
  }
 });
 for(const k of ['city','kind','period','sort','query','score'])$(k).addEventListener(k==='query'||k==='score'?'input':'change',()=>{page=1;render()});
+for(const id of ['job','branch'])$(id).addEventListener('change',()=>switchScope());
+window.addEventListener('hashchange',()=>switchScope(true));
 window.addEventListener('storage',e=>{if(e.key===storeKey||e.key===null){try{const l=JSON.parse(e.newValue||'[]');if(Array.isArray(l)){list=[...new Set(l.filter(c=>places.has(c)))].slice(0,30);render()}}catch{}}});
 go('all','',true,false);

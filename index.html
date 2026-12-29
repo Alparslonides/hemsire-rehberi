@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#f5f8fc">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="description" content="KPSS 2026/3 Sağlık Bakanlığı lisans hemşire kontenjanlarını inceleyin, geçmiş taban puanlarını karşılaştırın ve tercih listenizi hazırlayın.">
-<title>Hemşire tercih rehberi · KPSS 2026/3</title>
+<meta name="description" content="KPSS 2026/3 Sağlık Bakanlığı lisans tercih rehberi. Hemşire, ebe ve diğer lisans unvanlarında kontenjanları inceleyin, geçmiş puanları karşılaştırın ve listenizi hazırlayın.">
+<title>Tercih Defteri · KPSS 2026/3 Lisans</title>
 <link rel="icon" href="simge.svg" type="image/svg+xml">
-<link rel="stylesheet" href="stil.css?v=3">
-<script src="veri.js?v=2" defer></script>
-<script src="rehber.js?v=2" defer></script>
+<link rel="stylesheet" href="stil.css?v=4">
+<script src="veri.js?v=4" defer></script>
+<script src="rehber.js?v=4" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -30,6 +30,10 @@
 <div class="eyebrow" id="tag">KPSS 2026/3 <span>·</span> LİSANS <span>·</span> 4605</div>
 <h1 id="title">Hemşire tercih rehberi</h1>
 <p id="subtitle">60 ilde 380 tercih kodu ve 11.263 kontenjan</p>
+<div id="scope" class="scope">
+<label class="field"><span>Unvan</span><select id="job" aria-label="Lisans unvanı"><option value="hemsire">Hemşire</option></select></label>
+<label class="field" id="branchField" hidden><span>Branş</span><select id="branch" aria-label="Mühendislik branşı ve nitelik kodu"></select></label>
+</div>
 </div>
 <img class="scene" src="hastane.svg" alt="">
 </section>
@@ -48,8 +52,7 @@
 <div class="row">
 <label class="field search"><i data-icon="search"></i><input type="search" placeholder="İl, kurum veya ÖSYM kodu" aria-label="Kurum, il veya ÖSYM kodu" id="query" maxlength="120" autocomplete="off" spellcheck="false"></label>
 <label class="field province"><i data-icon="pin"></i><select id="city" aria-label="İl"></select></label>
-<label class="field" id="kindField"><select id="kind" aria-label="İlk kurum türü">
-<option value="">Kurum türü</option><option value="dh">Devlet hastanesi</option><option value="eah">Eğitim ve araştırma</option><option value="sh">Şehir hastanesi</option><option value="tsm">Toplum sağlığı merkezi</option><option value="other">Diğer hastaneler</option></select></label>
+<label class="field" id="kindField"><select id="kind" aria-label="Kurum türü"></select></label>
 <label class="field" id="periodField" hidden><select id="period" aria-label="Yerleştirme dönemi">
 <option value="">Tüm dönemler</option><option>2025/5</option><option>2025/4</option><option>2024/5</option><option>2023/5</option></select></label>
 <label class="field score" id="scoreField"><i data-icon="scale"></i><input id="score" type="text" maxlength="9" inputmode="decimal" aria-label="KPSSP3 puanım, isteğe bağlı" placeholder="P3 puanım" autocomplete="off"></label>
@@ -57,6 +60,7 @@
 <div class="tools" id="tools">
 <button id="scored" aria-pressed="false"><i data-icon="history"></i>Geçmiş puanı olanlar</button>
 <button id="special" aria-pressed="false"><i data-icon="info"></i>Açılış notu olanlar</button>
+<button id="family" aria-pressed="false" hidden><i data-icon="hospital"></i>Aile hekimliği</button>
 <button id="lower" aria-pressed="false" hidden>Puanım ve altı</button>
 <button id="clear" class="link" hidden>Temizle</button>
 </div>
@@ -71,7 +75,7 @@
 <div class="pages" id="pages"></div>
 </main>
 <footer class="wrap">
-<div>Tercih Defteri · Bağımsız hemşire tercih rehberi</div>
+<div>Tercih Defteri · Bağımsız lisans tercih rehberi</div>
 <p>Verileri ÖSYM’nin kamuya açık tablolarından derledik. Rehber otomatik güncellenmez. Değişiklikler için <a href="https://www.osym.gov.tr/" target="_blank" rel="noopener noreferrer">ÖSYM duyurularını</a> kontrol edin.</p>
 <div class="footLinks"><button data-op="sources" class="link">Kaynaklar ve yöntem</button><button data-op="privacy" class="link">Gizlilik ve kayıtlı veriler</button><button data-op="report" class="link">Hata bildir</button></div>
 </footer>

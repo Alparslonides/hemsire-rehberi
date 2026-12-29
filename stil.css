@@ -231,3 +231,43 @@ nav button{font-size:.75rem}.pages button.flank{padding:0 5px}
  .disclosureLinks span{display:flex;flex-direction:column;font-size:.8125rem}
  .disclosureLinks time{font-size:.85rem}
 }
+.scope{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}
+.scope .field{width:min(100%,358px);min-height:44px;gap:12px;padding:0 12px;border-color:#b4cff2;box-shadow:0 2px 4px #19478009}
+.scope .field:focus-within{outline-color:#a5cfff;border-color:var(--blue)}
+.scope .field span{padding-right:12px;border-right:1px solid var(--line);font-size:.875rem;font-weight:550;color:#496381}
+.scope select{height:auto;min-height:44px;padding-block:5px;font-weight:650;color:#144e9d;font-size:1rem;line-height:1.32}
+.scope select option{font-weight:500}
+.scope:has(#branchField:not([hidden])) .field:first-child{width:min(100%,221px)}
+.scope #branchField{width:min(100%,370px)}
+.position{font-weight:650;font-size:.855rem;margin-bottom:5px;color:var(--blue)}
+.heroText{padding-block:24px}
+.hero:has(.scope:not([hidden])) .scene{max-width:39%}
+.hero h1,.hero .eyebrow,#details h2{overflow-wrap:anywhere}
+.tools:not(:has(button:not([hidden]))){display:none}
+@media(max-width:1060px){
+ .scope:has(#branchField:not([hidden])) .field:first-child{width:min(100%,370px)}
+}
+@media(max-width:740px){
+ .heroText{padding:16px;width:100%}
+ .hero h1,.hero .eyebrow,.hero p{max-width:72%}
+ .hero:has(.scope:not([hidden])) .scene{height:135px;right:-3%;max-width:37%;top:10px;bottom:auto}
+ .hero:has(.scope[hidden]) .scene{max-width:34%;right:0}
+ .scope{margin-top:12px;gap:8px}
+ .scope .field,.scope:has(#branchField:not([hidden])) .field:first-child,.scope #branchField{width:100%;max-width:376px}
+ .scope .field select{font-size:1rem}
+ .scope .field{padding:0 11px;gap:10px}
+ .scope .field span{padding-right:10px}
+}
+@media(max-width:500px){
+ .hero .eyebrow{max-width:100%;font-size:.73rem;letter-spacing:.025em}
+ .hero h1,.hero p{max-width:70%}
+ .hero:has(.scope:not([hidden])) .scene{max-width:42%;right:-6%;top:22px;height:106px}
+ .scope .field{gap:8px}
+ .scope .field span{font-size:.8125rem;padding-right:8px}
+}
+@media(max-width:370px){
+ .heroText{padding:13px}
+ .hero h1{font-size:1.4rem}
+ .scope .field select{font-size:.95rem}
+ .tools #family{flex-basis:100%}
+}
