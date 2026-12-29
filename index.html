@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f5f8fc">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="KPSS 2026/3 Sağlık Bakanlığı lisans hemşire kontenjanlarını inceleyin, geçmiş taban puanlarını karşılaştırın ve tercih listenizi hazırlayın.">
 <title>Hemşire tercih rehberi · KPSS 2026/3</title>
 <link rel="icon" href="simge.svg" type="image/svg+xml">
-<link rel="stylesheet" href="stil.css">
-<script src="veri.js" defer></script>
-<script src="rehber.js" defer></script>
+<link rel="stylesheet" href="stil.css?v=2">
+<script src="veri.js?v=2" defer></script>
+<script src="rehber.js?v=2" defer></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -31,10 +33,20 @@
 </div>
 <img class="scene" src="hastane.svg" alt="">
 </section>
+<aside class="disclosure" aria-label="Önemli bilgilendirme">
+<div class="disclosureText">
+<p><strong>Bu ücretsiz rehber bağımsızdır.</strong> ÖSYM veya Sağlık Bakanlığı ile resmî bir bağlantısı yoktur.</p>
+<p>Geçmiş puanlar yerleşme garantisi vermez. Kod ve koşulları <a href="https://osym.gov.tr/kpss-20263-saglik-bakanliginin-sozlesmeli-pozisyonlarina-yerlestirme-yapmak-icin-tercih-kilavuzu-ve-tablolar" target="_blank" rel="noopener noreferrer">ÖSYM kılavuzundan</a> doğrulayın. Tercihinizi <a href="https://ais.osym.gov.tr/" target="_blank" rel="noopener noreferrer">ÖSYM AİS</a> üzerinden yapın.</p>
+</div>
+<div class="disclosureLinks">
+<span>Veri tarihi <time id="dataDate" datetime="2026-12-29">29 Aralık 2026</time></span>
+<div><button class="link" data-op="privacy">Gizlilik</button><button class="link" data-op="report">Hata bildir</button></div>
+</div>
+</aside>
 <noscript>Rehberi kullanmak için tarayıcınızda JavaScript’i etkinleştirin.</noscript>
 <section class="filters" id="filters" aria-label="Arama ve filtreler">
 <div class="row">
-<label class="field search"><i data-icon="search"></i><input type="search" placeholder="İl, kurum veya ÖSYM kodu" aria-label="Kurum, il veya ÖSYM kodu" id="query" maxlength="120"></label>
+<label class="field search"><i data-icon="search"></i><input type="search" placeholder="İl, kurum veya ÖSYM kodu" aria-label="Kurum, il veya ÖSYM kodu" id="query" maxlength="120" autocomplete="off" spellcheck="false"></label>
 <label class="field province"><i data-icon="pin"></i><select id="city" aria-label="İl"></select></label>
 <label class="field" id="kindField"><select id="kind" aria-label="İlk kurum türü">
 <option value="">Kurum türü</option><option value="dh">Devlet hastanesi</option><option value="eah">Eğitim ve araştırma</option><option value="sh">Şehir hastanesi</option><option value="tsm">Toplum sağlığı merkezi</option><option value="other">Diğer hastaneler</option></select></label>
@@ -59,9 +71,9 @@
 <div class="pages" id="pages"></div>
 </main>
 <footer class="wrap">
-<div>Bağımsız tercih rehberi · Sağlık Bakanlığı KPSS 2026/3</div>
-<p>Geçmiş puanlar gelecek yerleştirmeyi garanti etmez. Kod ve koşulları ÖSYM kılavuzundan kontrol edin. Resmî tercih yalnızca <a href="https://ais.osym.gov.tr/" target="_blank" rel="noopener noreferrer">ÖSYM AİS</a> üzerinden yapılır.</p>
-<button data-op="sources" class="link">Veri kaynakları ve eşleştirme yöntemi</button>
+<div>Tercih Defteri · Bağımsız hemşire tercih rehberi</div>
+<p>Verileri ÖSYM’nin kamuya açık tablolarından derledik. Rehber otomatik güncellenmez. Değişiklikler için <a href="https://www.osym.gov.tr/" target="_blank" rel="noopener noreferrer">ÖSYM duyurularını</a> kontrol edin.</p>
+<div class="footLinks"><button data-op="sources" class="link">Kaynaklar ve yöntem</button><button data-op="privacy" class="link">Gizlilik ve kayıtlı veriler</button><button data-op="report" class="link">Hata bildir</button></div>
 </footer>
 <dialog id="dialog" aria-labelledby="dialogTitle">
 <div class="modalTop"><strong id="dialogTitle"></strong><button data-op="close" aria-label="Kapat" class="square"><i data-icon="close"></i></button></div>

@@ -177,3 +177,38 @@ footer{margin-top:22px;padding:16px 0}
 .tools button:not(.link){font-size:.8rem;padding:4px 6px}
 nav button{font-size:.75rem}.pages button.flank{padding:0 5px}
 }
+.disclosure{display:flex;align-items:center;justify-content:space-between;gap:12px 26px;margin:0 0 18px;padding:0 6px 0 14px;border-left:3px solid #8ab7ef;color:#405b78;font-size:.92rem;line-height:1.5}
+.disclosure strong{color:var(--ink)}
+.disclosureText p+p{margin-top:3px}
+.disclosureLinks{flex:none;font-size:.875rem}
+.disclosureLinks div,.footLinks{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px}
+.disclosureLinks div{justify-content:flex-end}
+.disclosureLinks button,.footLinks button{min-height:40px}
+.disclosureLinks time{font-weight:600;color:var(--ink)}
+.footLinks{margin-top:6px}
+.metric.suppressed{grid-column:span 2;justify-content:center;align-items:center}
+.metric.suppressed .missing{font-size:.86rem;line-height:1.4}
+.detailsRow .protected{flex:2;min-width:148px;font-size:.91rem;color:var(--muted)}
+.reportLink{margin-top:12px;text-decoration:underline;text-underline-offset:3px}
+.outlink{min-height:44px;text-decoration:none;font-weight:600;font-size:.95rem;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+#details .secondaryNote{padding:12px 14px;background:var(--bg);border-radius:10px;font-size:.9rem}
+#details .danger{color:#9e332a}
+#details .dangerConfirm{background:#a43529;border-color:#a43529}
+#details .lineActions>*{max-width:100%;min-height:44px;height:auto;padding-block:8px}
+@media(max-width:960px){
+ .disclosure{display:block;padding-left:12px;margin-bottom:12px}
+ .disclosureLinks{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:0 10px;margin-top:6px}
+}
+@media(max-width:740px){
+ .disclosure{font-size:.875rem;line-height:1.42;padding-right:0}
+ .disclosureLinks{font-size:.84rem}
+ .disclosureLinks button,.footLinks button{min-height:44px;font-size:.875rem}
+ .disclosureLinks div{gap:14px}
+ .metric.suppressed{align-items:flex-start;text-align:left}
+ .detailsRow .protected{min-width:126px}
+}
+@media(max-width:440px){
+ .disclosureLinks{align-items:flex-start;gap:6px}
+ .disclosureLinks span{display:flex;flex-direction:column;font-size:.8125rem}
+ .disclosureLinks time{font-size:.85rem}
+}

@@ -36,26 +36,29 @@ const sum=arr=>arr.reduce((t,r)=>t+r.n,0);
 const cities=arr=>Array.from(new Set(arr.map(r=>r.city))).sort((a,b)=>a.localeCompare(b,'tr'));
 const link=(href,label)=>'<a rel="noopener noreferrer" target="_blank" href="'+href+'">'+label+'</a>';
 const pdf=(p,n)=>link(urls[p]+'#page='+n,'ÖSYM · s. '+n);
-const past=window.VERI.past.map(([period,code,sb,city,name,min,max,n,placed,page,match],id)=>({
- period,code,sb,city,name,min,max,n,placed,page,match,id,points:num(min),search:clean([name,city,code,sb].join(' '))
-}));
+const past=window.VERI.past.map(([period,code,sb,city,name,min,max,n,placed,page,match],id)=>{
+ const publishable=placed>1&&typeof min==='string'&&typeof max==='string';
+ return {period,code,sb,city,name,min:publishable?min:null,max:publishable?max:null,n,placed,page,match,id,
+  points:publishable?num(min):null,search:clean([name,city,code,sb].join(' '))};
+});
 const rows=window.VERI.current.map(([code,sb,city,name,n,cat,page,later,note,original])=>{
- const scores=past.filter(x=>x.match===code).sort((a,b)=>b.period.localeCompare(a.period));
- return {code,sb,city,name,n,cat,page,later,note,original,scores,points:scores[0]?.points,search:clean([city,original,code,sb,later,cat,cat==='eah'?'eğitim ve araştırma hastanesi':''].join(' '))};
+ const history=past.filter(x=>x.match===code).sort((a,b)=>b.period.localeCompare(a.period));
+ const scores=history.filter(x=>x.points!=null);
+ return {code,sb,city,name,n,cat,page,later,note,original,history,scores,points:scores[0]?.points,search:clean([city,original,code,sb,later,cat,cat==='eah'?'eğitim ve araştırma hastanesi':''].join(' '))};
 });
 const places=new Map(rows.map(r=>[r.code,r]));
 const totals=cities(rows).map(city=>{const a=rows.filter(x=>x.city===city);return {city,n:sum(a),count:a.length,search:clean(city),name:city}});
 const periods=Object.keys(guides);
 const titles={
  all:['KPSS 2026/3 · LİSANS · 4605','Hemşire tercih rehberi','60 ilde 380 tercih kodu ve 11.263 kontenjan'],
- past:['LİSANS · HEMŞİRE','Geçmiş taban puanları','Dört yerleştirme döneminden 2.585 kayıt'],
+ past:['LİSANS · HEMŞİRE','Geçmiş taban puanları',fmt(past.length)+' kaydın '+fmt(past.filter(r=>r.points!=null).length)+' tanesinde puan gösteriliyor.'],
  city:['KPSS 2026/3 · LİSANS','İllere göre kontenjanlar','Kurumları görmek için bir il seçin.'],
  list:['KPSS 2026/3 · LİSANS','Tercih listem','Sıralamanız bu tarayıcıda saklanır.']
 };
 const storeKey='hemsire-rehberi-2026-3-v1';
 let list=[],local=true;
 try{const raw=JSON.parse(localStorage.getItem(storeKey)||'[]');if(Array.isArray(raw))list=[...new Set(raw.filter(c=>places.has(c)))].slice(0,30)}catch{local=false}
-let view='all',page=1,points=null,timer,activeModal='',lastFocus;
+let view='all',page=1,points=null,timer,lastFocus;
 const state={all:{},past:{},city:{},list:{}};
 const pressed=id=>$(id).getAttribute('aria-pressed')==='true';
 const press=(id,value)=>$(id).setAttribute('aria-pressed',String(value));
@@ -65,7 +68,7 @@ function toast(msg){
  timer=setTimeout(()=>$('toast').hidden=true,3400);
 }
 function save(msg){
- try{localStorage.setItem(storeKey,JSON.stringify(list));local=true}catch{local=false}
+ try{if(list.length)localStorage.setItem(storeKey,JSON.stringify(list));else localStorage.removeItem(storeKey);local=true}catch{local=false}
  render();toast(msg+(local?'':' · Tarayıcı kaydetmeye izin vermedi.'));
 }
 function remember(){
@@ -105,15 +108,15 @@ function readScore(){
  $('explain').hidden=view==='city'||(!text&&view!=='past'&&!pressed('scored'));
  $('explain').classList.toggle('error',warn);
  $('explain').textContent=warn?'0 ile 100 arasında, en çok beş ondalık basamaklı bir puan girin.':
- view==='past'?'Her satır ayrı bir geçmiş tercihtir. Dönemler farklı sınavlara dayanabilir. Geçmiş puanlar tahmin amacı taşımaz.':
- 'Karşılaştırmada her kurumun en son eşleşen taban puanı kullanılır. Puan farkı yerleşme olasılığını göstermez.';
+ view==='past'?'Tek kişinin yerleştiği kayıtlarda puan gösterilmez. Puanınızı yalnızca bu sayfada karşılaştırırız. Dönemler farklı sınavlara dayanabilir.':
+ 'Karşılaştırmada en az iki kişinin yerleştiği son eşleşme kullanılır. Puanınız bu sayfada kalır. Fark, yerleşme olasılığını göstermez.';
 }
 function results(){
  if(view==='list')return chosen();
  const q=clean($('query').value).split(' '),city=$('city').value,cat=$('kind').value,period=$('period').value;
  const arr=view==='past'?past:view==='city'?totals:rows;
  const filtered=arr.filter(r=>q.every(t=>r.search.split(' ').some(word=>word.startsWith(t))||(/^\d+$/.test(t)&&r.search.includes(t)))&&(view==='city'||(
- (!city||city===r.city)&&(!pressed('lower')||r.points<=points)&&
+ (!city||city===r.city)&&(!pressed('lower')||(r.points!=null&&r.points<=points))&&
  (view==='past'?(!period||period===r.period):
  ((!cat||cat===r.cat)&&(!pressed('scored')||r.scores.length)&&(!pressed('special')||r.note))))));
  const sort=$('sort').value;
@@ -136,7 +139,7 @@ const diff=r=>{
 };
 function header(){
  const archive=view==='past',saved=view==='list';
- return '<div class="item head '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span>Sıra</span>':'')+'<span>Kurum ve tercih kodu</span><span class="center">Kontenjan</span><span class="center">'+(archive?'Taban puan':'Son taban puanı')+'</span><span class="center">'+(archive?'Tavan puan':saved?'Sırala':'Liste')+'</span></div>';
+ return '<div class="item head '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span>Sıra</span>':'')+'<span>Kurum ve tercih kodu</span><span class="center">Kontenjan</span><span class="center">Taban puan</span><span class="center">'+(archive?'Tavan puan':saved?'Sırala':'Liste')+'</span></div>';
 }
 function item(r,i){
  if(view==='city')return '<button class="village" data-city="'+r.city+'"><span>'+r.city+'</span><span class="track"><i style="width:'+100*r.n/3825+'%"></i></span><span class="secondary">'+r.count+' kod</span><strong>'+fmt(r.n)+' kontenjan</strong></button>';
@@ -144,13 +147,15 @@ function item(r,i){
  const latest=archive?r:r.scores[0],id=archive?'p'+r.id:r.code;
  const metric=(label,val)=>'<div class="metric"><span class="sm">'+label+'</span>'+val+'</div>';
  const op=(k,label,svg,disabled=false)=>'<button type="button" class="square '+(on&&k==='save'?'selected':'')+'" data-op="'+k+'" data-code="'+r.code+'" aria-label="'+label+' · '+r.name+'" title="'+label+'" '+(disabled?'disabled':'')+'>'+icon(svg)+'</button>';
- let right=archive?metric('Tavan','<b>'+r.max+'</b>'):saved?'<div class="actions">'+op('up','Yukarı taşı','up',i===0)+op('down','Aşağı taşı','down',i===list.length-1)+op('remove','Listeden çıkar','close')+'</div>':op('save',on?'Listeden çıkar':'Listeye ekle','mark');
+ const right=archive?metric('Tavan','<b>'+r.max+'</b>'):saved?'<div class="actions">'+op('up','Yukarı taşı','up',i===0)+op('down','Aşağı taşı','down',i===list.length-1)+op('remove','Listeden çıkar','close')+'</div>':op('save',on?'Listeden çıkar':'Listeye ekle','mark');
+ const scoreCells=archive&&r.points==null?'<div class="metric suppressed"><span class="missing">Tek yerleşen · Puan gösterilmez</span></div>':
+ metric('Taban puan',latest?'<b class="number">'+latest.min+'</b>'+(archive?'':'<small>KPSS '+latest.period+'</small>')+diff(r):'<span class="missing">'+(r.history.length?'Tek yerleşen':'Eşleşme yok')+'</span>')+right;
  return '<article class="item '+(archive?'hist':saved?'saved':'')+'">'+(saved?'<span class="rank">'+(i+1)+'</span>':'')+
  '<div class="txt"><button class="place" data-detail="'+id+'">'+r.name+'</button>'+
  '<div class="meta"><span class="location">'+icon('pin')+r.city+'</span>'+(archive?'<span>KPSS '+r.period+'</span>':'')+'<span>ÖSYM '+r.code+'</span></div>'+
  (r.later?'<div class="note">'+icon('info')+'Açılış sonrası görev yeri · '+r.later+'</div>':'')+'</div>'+
  metric('Kontenjan','<b>'+fmt(r.n)+'</b>')+
- metric(archive?'Taban':'Son taban puanı',latest?'<b class="number">'+latest.min+'</b>'+(archive?'':'<small>KPSS '+latest.period+'</small>')+diff(r):'<span class="missing">Eşleşme yok</span>')+right+'</article>';
+ scoreCells+'</article>';
 }
 function render(){
  readScore();
@@ -179,26 +184,73 @@ function dialog(title,content){
  $('dialogTitle').textContent=title;$('details').innerHTML=content;
  if(!$('dialog').open){lastFocus=document.activeElement;$('dialog').showModal()}
  $('dialog').scrollTop=0;
+ $('dialog').querySelector('[data-op=close]').focus({preventScroll:true});
 }
 function detail(id){
  const isPast=id.startsWith('p'),r=isPast?past[Number(id.slice(1))]:places.get(id);
  if(!r)return;
  const info='<div class="eyebrow">'+r.city+' · '+(isPast?r.period:'2026/3')+'</div><h2>'+r.name+'</h2><p>ÖSYM '+r.code+' · SB '+r.sb+' · '+r.n+' kontenjan</p>';
+ const correction='<button class="link reportLink" data-op="report" data-entry="'+id+'">Bu kayıtta hata bildir</button>';
  if(isPast){
-  dialog('Geçmiş yerleştirme',info+'<div class="detailsRow"><div class="scoreText"><small>Taban puan</small><b>'+r.min+'</b></div><div class="scoreText"><small>Tavan puan</small><b>'+r.max+'</b></div><div class="scoreText"><small>Yerleşen</small><b>'+r.placed+'</b></div></div><p>'+pdf(r.period,r.page)+'</p>'+(r.match?'<button class="primary" data-detail="'+r.match+'">2026/3 kurumunu incele</button>':'<p>Bu kaydın 2026/3 listesinde doğrulanmış eşleşmesi bulunmuyor.</p>'));return;
+  dialog('Geçmiş yerleştirme',info+periodRow(r)+(r.match?'<div class="lineActions"><button class="primary" data-detail="'+r.match+'">2026/3 kurumunu incele</button></div>':'<p>Bu kaydın 2026/3 listesinde doğrulanmış eşleşmesi bulunmuyor.</p>')+correction);return;
  }
- const scores=r.scores.map(x=>'<div class="detailsRow"><div class="scoreText"><b>'+x.period+'</b><small>'+x.placed+' yerleşen</small></div><div class="scoreText"><b>'+x.min+'</b><small>Taban</small></div><div class="scoreText"><b>'+x.max+'</b><small>Tavan</small></div>'+pdf(x.period,x.page)+'</div>').join('');
+ const scores=r.history.map(periodRow).join('');
  const on=list.includes(id);
  dialog('Kurum ayrıntıları',info+'<p>Nitelik 4605 · Lisans · Taşra · '+pdf('2026/3',r.page)+'</p>'+
- (r.note?'<p class="notice"><strong>Açılış sonrası görev yeri</strong><br>'+r.later+'<br>Geçmiş puanlar ilk kuruma aittir.</p><details><summary>Tablodaki açıklama</summary><p>'+r.note+'</p></details>':'')+
+ (r.note?'<p class="notice"><strong>Açılış sonrası görev yeri · '+r.later+'</strong><br>'+r.note+' Geçmiş puanlar ilk kuruma aittir. '+pdf('2026/3',r.page)+'</p>':'')+
  '<h3>Geçmiş yerleştirme puanları</h3>'+(scores||'<p>Bu kurum için incelenen dört dönemde doğrulanmış bir puan eşleşmesi yok.</p>')+
  '<p>Yerleştirme dönemleri farklı sınavlara dayanabilir. Önceki puanlar gelecek yerleştirmeyi garanti etmez.</p>'+
- '<div class="lineActions"><button data-code="'+id+'" data-op="save" class="primary">'+icon(on?'check':'mark')+(on?'Listeden çıkar':'Listeme ekle')+'</button><button data-op="archive" data-town="'+r.city+'" class="outline">İldeki geçmiş puanlar</button></div>');
+ '<div class="lineActions"><button data-code="'+id+'" data-op="save" class="primary">'+icon(on?'check':'mark')+(on?'Listeden çıkar':'Listeme ekle')+'</button><button data-op="archive" data-town="'+r.city+'" class="outline">İldeki geçmiş puanlar</button></div>'+correction);
+}
+function periodRow(x){
+ const fields=x.points==null?'<span class="protected">Tek kişi yerleştiği için puan gösterilmiyor.</span>':
+ '<div class="scoreText"><b>'+x.min+'</b><small>Taban</small></div><div class="scoreText"><b>'+x.max+'</b><small>Tavan</small></div>';
+ return '<div class="detailsRow"><div class="scoreText"><b>'+x.period+'</b><small>'+x.placed+' yerleşen</small></div>'+fields+pdf(x.period,x.page)+'</div>';
 }
 function sources(){
- dialog('Kaynaklar ve yöntem','<h2>ÖSYM lisans tabloları</h2><p>Yalnızca Sağlık Bakanlığı lisans düzeyindeki hemşire pozisyonları dahildir. Bu bağımsız rehber başvuru almaz.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo 3 · Sözleşmeli personel pozisyonları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/genel-bilgiler-6aqtc2-29124432.pdf','Genel bilgiler ve tercih kuralları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/nitelikler-aha8fi-29124722.pdf','Aranan nitelikler · 4605')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
+ const matches=rows.filter(r=>r.history.length).length,shown=rows.filter(r=>r.scores.length).length;
+ dialog('Kaynaklar ve yöntem','<h2>ÖSYM lisans tabloları</h2><p><strong>Veri tarihi · '+$('dataDate').textContent+'</strong></p><p>ÖSYM’nin kamuya açık tablolarından yalnızca Sağlık Bakanlığının lisans düzeyindeki hemşire pozisyonlarını derledik. Aşağıdaki resmî belgeler sonradan güncellenmiş olabilir. Tercihinizi göndermeden önce kodları, koşulları ve görev yerini kontrol edin.</p><h3>KPSS 2026/3</h3><ul><li>'+link(urls['2026/3'],'Tablo 3 · Sözleşmeli personel pozisyonları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/genel-bilgiler-6aqtc2-29124432.pdf','Genel bilgiler ve tercih kuralları')+'</li><li>'+link('https://dokuman.osym.gov.tr/web/2026/12/nitelikler-aha8fi-29124722.pdf','Aranan nitelikler · 4605')+'</li></ul><h3>Geçmiş sonuçlar</h3><ul>'+
  periods.map(p=>'<li><b>'+p+'</b> · '+link(urls[p],'Taban ve tavan puanları')+' · '+link(guides[p],'Kurum kodları')+'</li>').join('')+'</ul>'+
- '<h3>Kurumlar nasıl eşleştirildi?</h3><p>İl, Sağlık Bakanlığı kodu ve kurum adı birlikte karşılaştırıldı. Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Geçmişte başka görev yerine ayrılmış satırlar ve aile hekimliği birimleri güncel hastane puanlarına katılmadı.</p><p>Kurum türleri ilk kurumun adına göre gruplandı. Son taban puanı, eşleşen en yeni dönemde yerleşen adayların en düşük puanıdır. 380 kodun 327’si için en az bir eşleşme var. Kalan 53 kod için il ortalaması kullanılmadı.</p><h3>Gizlilik</h3><p>Puanınız yalnızca bu sayfada karşılaştırılır. Tercih kodlarınız bu cihazın tarayıcısında saklanır. Bu veriler site tarafından bir sunucuya gönderilmez. Tarayıcı verilerini temizlerseniz listeniz silinir.</p>');
+ '<h3>Kurumlar nasıl eşleştirildi?</h3><p>İl, Sağlık Bakanlığı kodu ve kurum adı birlikte karşılaştırıldı. Rize, Harakani ve İstinye için doğrulanmış kısa adlar da kullanıldı. Başka görev yerine ayrılmış geçmiş tercihler ve aile hekimliği birimleri güncel hastane puanlarına katılmadı. Kurum türünü ilk atamanın yapıldığı kurumun adına göre belirledik.</p>'+
+ '<h3>Hangi puan gösteriliyor?</h3><p>Taban puan, ilgili tercihe yerleşenler arasındaki en düşük puandır. Güncel kurumlarda ve CSV dosyasında, en az iki kişinin yerleştiği en yeni eşleşmeyi ve dönemini gösteriyoruz. Tek kişinin yerleştiği dönemlerin puanları karşılaştırmaya girmez.</p>'+
+ '<p>'+rows.length+' güncel kodun '+shown+' tanesinde karşılaştırılabilir puan var. '+(matches-shown)+' kodda yalnızca tek kişilik sonuçlar var. '+(rows.length-matches)+' kodda geçmiş eşleşme bulunamadı. Eksik puanlar için tahmin yapılmadı.</p>'+
+ '<div class="lineActions"><button class="outline" data-op="privacy">Gizlilik</button><button class="outline" data-op="report">Hata bildir</button></div>');
+}
+function privacy(){
+ dialog('Gizlilik ve kayıtlı veriler',
+ '<h2>Bilgileriniz nerede kalır?</h2>'+
+ '<p><strong>Puan ve arama.</strong> Rehber puanınızı ve aramalarınızı yalnızca açık sayfada işler. Bunları sunucuya göndermez veya kalıcı olarak kaydetmez. Rehberde üyelik, reklam ya da ziyaretçi analiz aracı yoktur.</p>'+
+ '<p><strong>Tercih listesi.</strong> Sıraladığınız ÖSYM tercih kodlarını bu cihazın tarayıcısında saklarız. Aynı tarayıcı profilini kullananlar listenizi görebilir. Listeyi veya site verilerini silene kadar kodlar tarayıcıda kalabilir.</p>'+
+ '<p class="secondaryNote">Paylaşılan bir cihaz kullanıyorsanız çıkmadan önce kayıtları temizleyin. İndirdiğiniz CSV dosyaları ve panoya kopyaladığınız bilgiler ayrıca kalabilir.</p>'+
+ '<button class="outline danger" data-op="confirmClear">Bu tarayıcıdaki verilerimi temizle</button>'+
+ '<h3>Barındırma ve dış bağlantılar</h3>'+
+ '<p>Rehberi GitHub Pages barındırır. GitHub, güvenlik amacıyla ziyaretçilerin IP adreslerini kaydeder. '+link('https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages','GitHub Pages hakkında')+' · '+link('https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement','GitHub gizlilik bildirimi')+'</p>'+
+ '<p>ÖSYM ve GitHub bağlantılarını açtığınızda ilgili sitenin gizlilik kuralları geçerlidir. GitHub üzerinden gönderdiğiniz hata bildirimleri herkese açıktır.</p>'+
+ '<h3>Geçmiş puanlar</h3><p>Bir kişinin yerleştiği kayıtlarda o kişinin puanı ortaya çıkabileceği için bu sürümün veri dosyasına taban ve tavan puanlarını dahil etmedik.</p>');
+}
+function clearLocal(){
+ try{localStorage.removeItem(storeKey)}catch{
+  dialog('Temizleme tamamlanamadı','<p>Tarayıcınız kayıtlı verilere erişim izni vermedi. Tarayıcı ayarlarından bu sitenin verilerini temizleyin.</p>');return;
+ }
+ list=[];local=true;
+ $('score').value='';$('query').value='';points=null;
+ $('dialog').close();$('details').replaceChildren();
+ go('all','',true);
+ for(const k of Object.keys(state))state[k]={};
+ toast('Bu tarayıcıdaki tercih listeniz, puanınız ve aramalarınız temizlendi.');
+}
+function report(id){
+ const r=id?.startsWith('p')?past[Number(id.slice(1))]:places.get(id);
+ const tag=r?'KPSS '+(r.period||'2026/3')+' · ÖSYM '+r.code:'';
+ const url=new URL('https://github.com/Alparslonides/hemsire-rehberi/issues/new');
+ url.searchParams.set('title',tag||'Rehberde veri düzeltmesi');
+ url.searchParams.set('body',(tag||'Dönem ve ÖSYM kodu')+'\n\nHatalı bilgi ve önerilen düzeltme\n\nÖSYM kaynak bağlantısı ve sayfa numarası\n\nLütfen kişisel bilgi eklemeyin.');
+ dialog('Hata bildir','<h2>Veri düzeltmesi bildir</h2>'+
+ (r?'<p class="secondaryNote">'+tag+'</p>':'')+
+ '<p>Hatalı bilgiyi, doğru değeri ve mümkünse ÖSYM belgesinin sayfasını belirtin. Buradan resmî başvuru veya itiraz yapılamaz.</p>'+
+ '<p class="notice"><strong>GitHub bildirimleri herkese açıktır.</strong> Adınızı, kimlik numaranızı, iletişim bilgilerinizi, puanınızı, tercih listenizi veya sonuç belgenizi eklemeyin.</p>'+
+ '<p>GitHub hesabı gerekir. '+(r?'Taslağa yalnızca yukarıdaki dönem ve kurum kodu eklenir. ':'')+'Bildirimi açtığınızda GitHub’a yönlendirilirsiniz. Göndermeden önce taslağı inceleyebilirsiniz. Gönderirseniz GitHub kullanıcı adınız da görünür.</p>'+
+ '<div class="lineActions"><a class="primary outlink" href="'+url.href.replaceAll('&','&amp;')+'" rel="noopener noreferrer" target="_blank">GitHub’da taslak aç</a><button class="outline" data-op="close">Vazgeç</button></div>');
 }
 function reset(){
  $('score').value='';go(view,'',true,false);
@@ -214,7 +266,7 @@ function exportList(csv){
  const a=chosen();
  if(!a.length)return;
  if(csv){
-  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Son dönem','Taban puan','PDF sayfası'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page])];
+  const fields=[['Sıra','ÖSYM kodu','İl','İlk kurum','Kontenjan','Açılış sonrası','Karşılaştırma dönemi','Taban puan','PDF sayfası','Veri tarihi','Puan durumu'],...a.map((r,i)=>[i+1,r.code,r.city,r.name,r.n,r.later,r.scores[0]?.period||'',r.scores[0]?.min||'',r.page,$('dataDate').dateTime,r.scores.length?'En az iki yerleşen':r.history.length?'Tek yerleşen':'Eşleşme yok'])];
   const s=fields.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(';')).join('\r\n');
   const url=URL.createObjectURL(new Blob(['\uFEFF',s],{type:'text/csv;charset=utf-8'})),anchor=document.createElement('a');
   anchor.href=url;anchor.download='hemsire-tercihlerim-2026-3.csv';document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
@@ -237,6 +289,10 @@ document.addEventListener('click',e=>{
  if(['scored','special','lower'].includes(b.id)){press(b.id,!pressed(b.id));page=1;render();return}
  if(op==='reset'||b.id==='clear')return reset();
  if(op==='sources')return sources();
+ if(op==='privacy')return privacy();
+ if(op==='report')return report(b.dataset.entry);
+ if(op==='confirmClear')return dialog('Verileri temizle','<h2>Tercih listeniz silinsin mi?</h2><p>Bu tarayıcıdaki '+list.length+' tercihiniz, bu sayfadaki puanınız ve aramalarınız silinecek. Bu işlem geri alınamaz. İndirilmiş dosyalar ve ÖSYM AİS üzerindeki tercihler etkilenmez.</p><div class="lineActions"><button class="outline" data-op="privacy">Vazgeç</button><button class="primary dangerConfirm" data-op="clearLocal">Evet, temizle</button></div>');
+ if(op==='clearLocal')return clearLocal();
  if(op==='close')return $('dialog').close();
  if(op==='archive'){$('dialog').close();return go('past',town,true)}
  if(op==='browse')return go('all','',true);
